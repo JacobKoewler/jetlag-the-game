@@ -1074,13 +1074,19 @@ function renderQuestions() {
     categories[cat].forEach(q => {
       const item = document.createElement("div");
       item.className = "question-item" + (q.used ? " used" : "");
+      // Only the SEEKER can ask/toggle/delete questions — this is the seeker's
+      // tool for interrogating the hider. The hider board shows the same list
+      // read-only (so hiders can see what's in play) with no action buttons.
+      const actions = TEAM === "seeker"
+        ? `<div class="q-actions">
+            <button data-action="ask" data-id="${q.id}" title="Send to chat">Ask</button>
+            <button data-action="toggle" data-id="${q.id}" title="Mark used/unused">${q.used ? "Undo" : "Used"}</button>
+            <button data-action="delete" data-id="${q.id}" title="Delete">Delete</button>
+          </div>`
+        : `<div class="q-actions"><span class="q-status-badge">${q.used ? "Used" : "Available"}</span></div>`;
       item.innerHTML = `
         <div class="q-text">${escapeHtml(q.text)}</div>
-        <div class="q-actions">
-          <button data-action="ask" data-id="${q.id}" title="Send to chat">Ask</button>
-          <button data-action="toggle" data-id="${q.id}" title="Mark used/unused">${q.used ? "Undo" : "Used"}</button>
-          <button data-action="delete" data-id="${q.id}" title="Delete">Delete</button>
-        </div>`;
+        ${actions}`;
       list.appendChild(item);
     });
 
@@ -1233,30 +1239,39 @@ function wireUpControls() {
     if (e.target.files[0]) handleBoundaryFile(e.target.files[0]);
   });
 
-  // Add single question
-  document.getElementById("add-question-form").addEventListener("submit", (e) => {
-    e.preventDefault();
-    const text = document.getElementById("new-question-text").value;
-    const category = document.getElementById("new-question-category").value;
-    if (!text.trim()) return;
-    addQuestion(text, category);
-    e.target.reset();
-  });
+  // Add single question (seeker board only — these controls don't exist on hider.html)
+  const addQuestionForm = document.getElementById("add-question-form");
+  if (addQuestionForm) {
+    addQuestionForm.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const text = document.getElementById("new-question-text").value;
+      const category = document.getElementById("new-question-category").value;
+      if (!text.trim()) return;
+      addQuestion(text, category);
+      e.target.reset();
+    });
+  }
 
-  // Import question bank JSON
-  document.getElementById("import-questions-file").addEventListener("change", (e) => {
-    if (e.target.files[0]) importQuestionsJSON(e.target.files[0]);
-    e.target.value = "";
-  });
+  // Import question bank JSON (seeker board only)
+  const importQuestionsFile = document.getElementById("import-questions-file");
+  if (importQuestionsFile) {
+    importQuestionsFile.addEventListener("change", (e) => {
+      if (e.target.files[0]) importQuestionsJSON(e.target.files[0]);
+      e.target.value = "";
+    });
+  }
 
-  // Clear question bank
-  document.getElementById("clear-questions-btn").addEventListener("click", () => {
-    if (confirm("Clear the entire question bank?")) {
-      state.questions = [];
-      saveState(state);
-      renderQuestions();
-    }
-  });
+  // Clear question bank (seeker board only)
+  const clearQuestionsBtn = document.getElementById("clear-questions-btn");
+  if (clearQuestionsBtn) {
+    clearQuestionsBtn.addEventListener("click", () => {
+      if (confirm("Clear the entire question bank?")) {
+        state.questions = [];
+        saveState(state);
+        renderQuestions();
+      }
+    });
+  }
 
   // Chat send
   document.getElementById("chat-form").addEventListener("submit", (e) => {

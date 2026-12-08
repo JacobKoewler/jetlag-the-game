@@ -19,23 +19,9 @@
   <!-- LEFT: Question Bank -->
   <div class="panel panel-left">
     <div class="panel-header">
-      <span>Question Bank</span>
-      <button id="clear-questions-btn" title="Clear all questions">Clear</button>
+      <span>Question Bank <span style="font-weight:400;font-size:0.75rem;color:var(--muted);">(seeker's tool — view only)</span></span>
     </div>
     <div class="panel-body" id="question-bank"></div>
-    <div class="panel-footer">
-      <form id="add-question-form">
-        <input type="text" id="new-question-text" placeholder="New question text" required />
-        <div class="small-btn-row">
-          <input type="text" id="new-question-category" placeholder="Category (optional)" />
-          <button type="submit" class="primary">Add</button>
-        </div>
-      </form>
-      <div class="small-btn-row">
-        <label style="font-size:0.8rem;color:var(--muted);align-self:center;">Import JSON:</label>
-        <input type="file" id="import-questions-file" accept="application/json" />
-      </div>
-    </div>
   </div>
 
   <!-- MIDDLE: Map -->

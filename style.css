@@ -398,3 +398,17 @@ input[type="text"]:focus, textarea:focus, select:focus, input[type="number"]:foc
   color: var(--accent-cyan);
   text-shadow: 0 0 8px var(--accent-cyan);
 }
+
+/* Read-only status badge shown on the hider board's question list
+   (hiders can see the bank but cannot ask/edit/delete questions). */
+.q-status-badge {
+  font-family: "Share Tech Mono", monospace;
+  font-size: 0.7rem;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+  color: var(--muted);
+  border: 1px solid var(--panel-border);
+  border-radius: 3px;
+  padding: 2px 8px;
+  white-space: nowrap;
+}
