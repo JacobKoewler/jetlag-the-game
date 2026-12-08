@@ -1,23 +1,50 @@
+@import url('https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Orbitron:wght@500;700;900&display=swap');
+
 :root {
-  --bg: #0f1419;
-  --panel: #171d26;
-  --panel-border: #2a3340;
-  --text: #e8edf2;
-  --muted: #8a97a6;
-  --accent-hider: #2ecc71;
-  --accent-seeker: #e74c3c;
+  --bg: #060a10;
+  --bg-grid: #0a1018;
+  --panel: #0b121c;
+  --panel-border: #1b3a4a;
+  --text: #d6f6ff;
+  --muted: #5c7a8a;
+  --accent-hider: #00ffa3;
+  --accent-seeker: #ff2e63;
   --accent: var(--accent-hider);
+  --accent-cyan: #00e5ff;
 }
 
 * { box-sizing: border-box; }
+
+.btn-danger {
+  background: #2a0a10;
+  color: #ff2e63;
+  border: 1px solid #ff2e63;
+  border-radius: 3px;
+  padding: 4px 10px;
+  font-family: "Share Tech Mono", monospace;
+  font-size: 0.75rem;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: box-shadow 0.15s ease, background 0.15s ease;
+}
+.btn-danger:hover {
+  background: #ff2e63;
+  color: #0b121c;
+  box-shadow: 0 0 12px -2px #ff2e63;
+}
 
 html, body {
   margin: 0;
   padding: 0;
   height: 100%;
-  background: var(--bg);
+  background:
+    linear-gradient(rgba(0,255,255,0.035) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(0,255,255,0.035) 1px, transparent 1px),
+    var(--bg);
+  background-size: 28px 28px, 28px 28px, auto;
   color: var(--text);
-  font-family: "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  font-family: "Share Tech Mono", "Consolas", monospace;
 }
 
 /* ---------- Top bar ---------- */
@@ -26,24 +53,31 @@ html, body {
   align-items: center;
   justify-content: space-between;
   padding: 10px 18px;
-  background: var(--panel);
+  background: linear-gradient(180deg, #0c1420, #080e16);
   border-bottom: 2px solid var(--accent);
+  box-shadow: 0 0 14px -2px var(--accent);
 }
 
 .topbar h1 {
   margin: 0;
-  font-size: 1.2rem;
-  letter-spacing: 0.5px;
+  font-family: "Orbitron", "Share Tech Mono", monospace;
+  font-size: 1.15rem;
+  letter-spacing: 1.5px;
+  text-transform: uppercase;
+  text-shadow: 0 0 8px var(--accent-cyan);
 }
 
 .team-badge {
   padding: 4px 12px;
-  border-radius: 999px;
+  border-radius: 3px;
   font-weight: 700;
   font-size: 0.85rem;
+  letter-spacing: 1px;
   text-transform: uppercase;
-  background: var(--accent);
-  color: #0f1419;
+  background: transparent;
+  color: var(--accent);
+  border: 1px solid var(--accent);
+  box-shadow: 0 0 10px -1px var(--accent), inset 0 0 8px -3px var(--accent);
 }
 
 .topbar .links a {
@@ -83,8 +117,12 @@ html, body {
 .panel-header {
   padding: 12px 14px;
   border-bottom: 1px solid var(--panel-border);
-  font-weight: 600;
-  font-size: 0.95rem;
+  font-family: "Orbitron", "Share Tech Mono", monospace;
+  font-weight: 700;
+  font-size: 0.82rem;
+  letter-spacing: 1.5px;
+  text-transform: uppercase;
+  color: var(--accent-cyan);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -147,39 +185,64 @@ button.active-gps {
 }
 
 .seeker-gps-icon {
-  font-size: 18px;
-  text-align: center;
-  line-height: 24px;
-  filter: drop-shadow(0 0 3px #000);
+  width: 18px;
+  height: 18px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.seeker-gps-dot {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--accent-cyan);
+  box-shadow: 0 0 6px 2px var(--accent-cyan), 0 0 14px 4px rgba(0,229,255,0.5);
+  display: block;
+  animation: pulse-dot 1.4s infinite;
+}
+@keyframes pulse-dot {
+  0%, 100% { transform: scale(1); opacity: 1; }
+  50% { transform: scale(1.25); opacity: 0.75; }
 }
 
 /* ---------- Buttons / inputs ---------- */
 button {
   cursor: pointer;
   border: 1px solid var(--panel-border);
-  background: #202933;
-  color: var(--text);
-  border-radius: 6px;
+  background: #0e1a24;
+  color: var(--accent-cyan);
+  border-radius: 3px;
   padding: 6px 10px;
-  font-size: 0.85rem;
+  font-size: 0.82rem;
+  font-family: "Share Tech Mono", monospace;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+  transition: box-shadow 0.15s, background 0.15s;
 }
-button:hover { background: #2a3340; }
+button:hover { background: #142230; box-shadow: 0 0 8px -1px var(--accent-cyan); }
 button.primary {
   background: var(--accent);
-  color: #0f1419;
+  color: #06100c;
   border: none;
   font-weight: 700;
+  box-shadow: 0 0 10px -1px var(--accent);
 }
-button.primary:hover { filter: brightness(1.08); }
+button.primary:hover { filter: brightness(1.15); box-shadow: 0 0 14px 0px var(--accent); }
 
-input[type="text"], input[type="file"], textarea, select {
-  background: #0f1419;
+input[type="text"], input[type="file"], textarea, select, input[type="number"] {
+  background: #060c12;
   border: 1px solid var(--panel-border);
   color: var(--text);
-  border-radius: 6px;
+  border-radius: 3px;
   padding: 6px 8px;
   font-size: 0.85rem;
   width: 100%;
+  font-family: "Share Tech Mono", monospace;
+}
+input[type="text"]:focus, textarea:focus, select:focus, input[type="number"]:focus {
+  outline: none;
+  border-color: var(--accent-cyan);
+  box-shadow: 0 0 6px -1px var(--accent-cyan);
 }
 
 .small-btn-row {
@@ -193,17 +256,18 @@ input[type="text"], input[type="file"], textarea, select {
 .question-category {
   margin-bottom: 10px;
   border: 1px solid var(--panel-border);
-  border-radius: 8px;
+  border-radius: 4px;
   overflow: hidden;
 }
 
 .question-category-title {
-  background: #1d2530;
+  background: #0e1a24;
   padding: 7px 10px;
-  font-size: 0.8rem;
+  font-size: 0.78rem;
   font-weight: 700;
+  letter-spacing: 1px;
   text-transform: uppercase;
-  color: var(--muted);
+  color: var(--accent-cyan);
   cursor: pointer;
   display: flex;
   justify-content: space-between;
@@ -212,9 +276,10 @@ input[type="text"], input[type="file"], textarea, select {
 .question-list { padding: 6px; display: flex; flex-direction: column; gap: 6px; }
 
 .question-item {
-  background: #1b232d;
+  background: #0c1520;
   border: 1px solid var(--panel-border);
-  border-radius: 6px;
+  border-left: 2px solid var(--accent-cyan);
+  border-radius: 4px;
   padding: 8px;
   font-size: 0.85rem;
   display: flex;
@@ -268,14 +333,16 @@ input[type="text"], input[type="file"], textarea, select {
 
 .chat-msg.from-hider {
   align-self: flex-start;
-  background: #16331f;
+  background: #06201a;
   border: 1px solid var(--accent-hider);
+  box-shadow: 0 0 8px -3px var(--accent-hider);
 }
 
 .chat-msg.from-seeker {
   align-self: flex-end;
-  background: #3a1a17;
+  background: #220a14;
   border: 1px solid var(--accent-seeker);
+  box-shadow: 0 0 8px -3px var(--accent-seeker);
 }
 
 .chat-msg.from-system {
@@ -304,7 +371,10 @@ input[type="text"], input[type="file"], textarea, select {
 }
 
 .timer-display {
+  font-family: "Orbitron", "Share Tech Mono", monospace;
   font-variant-numeric: tabular-nums;
-  font-size: 1.1rem;
+  font-size: 1.3rem;
   font-weight: 700;
+  color: var(--accent-cyan);
+  text-shadow: 0 0 8px var(--accent-cyan);
 }
