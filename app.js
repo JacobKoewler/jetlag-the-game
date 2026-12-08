@@ -21,6 +21,21 @@ const TEAM = window.TEAM || "hider";
 const OTHER_TEAM = TEAM === "hider" ? "seeker" : "hider";
 const STORAGE_KEY = "jetlag_game_state_v1";
 
+// Hider location is stored under its OWN key (never merged into the shared
+// state object above), so it is never broadcast to the seeker board's tab.
+// If this ever moves to a real backend, write this to a path/collection the
+// seeker's security rules cannot read (e.g. Firestore rule: only hider UID).
+const HIDER_LOCATION_KEY = "jetlag_hider_location_v1";
+
+const METRO_LINES_URL = "https://cdn.jsdelivr.net/gh/benbalter/dc-maps@master/maps/metro-lines-regional.geojson";
+const METRO_STATIONS_URL = "https://cdn.jsdelivr.net/gh/benbalter/dc-maps@master/maps/metro-stations-regional.geojson";
+const METRO_LINE_COLORS = {
+  red: "#bf0d3e", blue: "#0077c0", orange: "#ed8b00",
+  yellow: "#ffd100", green: "#00a94f", silver: "#a1a2a4"
+};
+let metroLayerGroup = null;
+let metroLoaded = false;
+
 /* ---------------------------- STORAGE ADAPTER ---------------------------- */
 // Swap this block out for a realtime backend to get cross-device sync.
 const channel = ("BroadcastChannel" in window) ? new BroadcastChannel("jetlag_game") : null;
@@ -56,6 +71,112 @@ function saveState(state) {
 let state = loadState();
 let map, boundaryLayer;
 let timerInterval = null;
+let hiderMarker = null;
+
+/* ------------------------- HIDER LOCATION (private) ----------------------- */
+// Only ever read/written on the hider board. Kept out of the shared `state`
+// object on purpose so it never gets written into seeker's localStorage/chat.
+function loadHiderLocation() {
+  try {
+    const raw = localStorage.getItem(HIDER_LOCATION_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch (e) {
+    return null;
+  }
+}
+
+function saveHiderLocation(lat, lng) {
+  const loc = { lat, lng, savedAt: Date.now() };
+  localStorage.setItem(HIDER_LOCATION_KEY, JSON.stringify(loc));
+  renderHiderLocation();
+  return loc;
+}
+
+function renderHiderLocation() {
+  if (TEAM !== "hider") return;
+  const loc = loadHiderLocation();
+  const info = document.getElementById("hider-location-info");
+
+  if (hiderMarker) { map.removeLayer(hiderMarker); hiderMarker = null; }
+
+  if (!loc) {
+    if (info) info.textContent = "No location saved yet.";
+    return;
+  }
+
+  hiderMarker = L.marker([loc.lat, loc.lng], {
+    title: "Your saved location"
+  }).addTo(map).bindPopup("📍 Saved hiding spot");
+
+  if (info) {
+    const t = new Date(loc.savedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    info.textContent = `Saved at ${loc.lat.toFixed(5)}, ${loc.lng.toFixed(5)} (${t})`;
+  }
+}
+
+// Haversine distance in miles — used for "how far away am I" style questions.
+function haversineMiles(lat1, lon1, lat2, lon2) {
+  const R = 3958.8; // Earth radius, miles
+  const toRad = d => d * Math.PI / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLon = toRad(lon2 - lon1);
+  const a = Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+function computeDistanceToSaved(lat, lng) {
+  const loc = loadHiderLocation();
+  if (!loc) return null;
+  return haversineMiles(loc.lat, loc.lng, lat, lng);
+}
+
+/* ------------------------------ METRO OVERLAY ----------------------------- */
+async function loadMetroOverlay() {
+  if (metroLoaded) return;
+  metroLoaded = true;
+  try {
+    const [linesRes, stationsRes] = await Promise.all([
+      fetch(METRO_LINES_URL),
+      fetch(METRO_STATIONS_URL)
+    ]);
+    const [linesGeo, stationsGeo] = await Promise.all([linesRes.json(), stationsRes.json()]);
+
+    metroLayerGroup = L.layerGroup();
+
+    L.geoJSON(linesGeo, {
+      style: (feature) => {
+        const lineName = (feature.properties.NAME || feature.properties.LINE || "").toLowerCase();
+        const color = Object.keys(METRO_LINE_COLORS).find(c => lineName.includes(c));
+        return { color: color ? METRO_LINE_COLORS[color] : "#888", weight: 4, opacity: 0.85 };
+      }
+    }).addTo(metroLayerGroup);
+
+    L.geoJSON(stationsGeo, {
+      pointToLayer: (feature, latlng) => L.circleMarker(latlng, {
+        radius: 5,
+        color: "#222",
+        weight: 1,
+        fillColor: "#fff",
+        fillOpacity: 1
+      }).bindPopup(`🚇 ${feature.properties.NAME || "Metro Station"}`)
+    }).addTo(metroLayerGroup);
+
+  } catch (e) {
+    console.warn("Metro overlay failed to load", e);
+    addSystemMessage("⚠ Could not load DC Metro overlay (offline or source unavailable).");
+    metroLoaded = false;
+  }
+}
+
+async function setMetroOverlayVisible(visible) {
+  if (visible) {
+    await loadMetroOverlay();
+    if (metroLayerGroup && !map.hasLayer(metroLayerGroup)) metroLayerGroup.addTo(map);
+  } else if (metroLayerGroup && map.hasLayer(metroLayerGroup)) {
+    map.removeLayer(metroLayerGroup);
+  }
+}
 
 /* ------------------------------ INITIAL SETUP ----------------------------- */
 document.addEventListener("DOMContentLoaded", () => {
@@ -70,6 +191,39 @@ document.addEventListener("DOMContentLoaded", () => {
   renderAll();
   wireUpControls();
   startTimerLoop();
+
+  if (TEAM === "hider") {
+    renderHiderLocation();
+    map.on("click", (e) => {
+      const pickMode = document.getElementById("hider-location-pick-mode");
+      const measureMode = document.getElementById("hider-distance-measure-mode");
+
+      if (pickMode?.checked) {
+        saveHiderLocation(e.latlng.lat, e.latlng.lng);
+        addSystemMessage(`📍 Hider saved a new location (for distance questions).`);
+        pickMode.checked = false;
+        return;
+      }
+
+      if (measureMode?.checked) {
+        const dist = computeDistanceToSaved(e.latlng.lat, e.latlng.lng);
+        if (dist === null) {
+          alert("Save a hiding location first.");
+        } else {
+          L.popup()
+            .setLatLng(e.latlng)
+            .setContent(`📏 ${dist.toFixed(2)} miles from your saved location`)
+            .openOn(map);
+        }
+        measureMode.checked = false;
+      }
+    });
+  }
+
+  const metroToggle = document.getElementById("metro-overlay-toggle");
+  if (metroToggle) {
+    metroToggle.addEventListener("change", (e) => setMetroOverlayVisible(e.target.checked));
+  }
 
   if (channel) {
     channel.onmessage = (ev) => {
@@ -373,6 +527,40 @@ function wireUpControls() {
     saveState(state);
     renderTimer();
   });
+
+  // Hider: use browser GPS to save location
+  const gpsBtn = document.getElementById("hider-location-gps-btn");
+  if (gpsBtn) {
+    gpsBtn.addEventListener("click", () => {
+      if (!navigator.geolocation) {
+        alert("Geolocation isn't available in this browser.");
+        return;
+      }
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          saveHiderLocation(pos.coords.latitude, pos.coords.longitude);
+          map.setView([pos.coords.latitude, pos.coords.longitude], 15);
+          addSystemMessage(`📍 Hider saved a new location (for distance questions).`);
+        },
+        (err) => alert("Could not get your location: " + err.message)
+      );
+    });
+  }
+
+  // Hider: manual lat/lng entry
+  const manualForm = document.getElementById("hider-location-manual-form");
+  if (manualForm) {
+    manualForm.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const lat = parseFloat(document.getElementById("hider-location-lat").value);
+      const lng = parseFloat(document.getElementById("hider-location-lng").value);
+      if (Number.isNaN(lat) || Number.isNaN(lng)) return;
+      saveHiderLocation(lat, lng);
+      map.setView([lat, lng], 15);
+      addSystemMessage(`📍 Hider saved a new location (for distance questions).`);
+      manualForm.reset();
+    });
+  }
 
   // Reset whole game state
   document.getElementById("reset-game-btn").addEventListener("click", () => {

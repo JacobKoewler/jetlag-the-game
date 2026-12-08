@@ -10,13 +10,16 @@ A static, no-build website for running a Jet Lag–style hide and seek game, hos
 
 ## Layout (each board)
 - **Left panel:** Question bank. Add questions one at a time, or import a JSON file (see format below). Click "Ask" to post a question into the chat and mark it used.
-- **Middle panel:** OpenStreetMap (via Leaflet). Click the file input in the map header to upload a GeoJSON file defining your game boundary — it will draw and auto-zoom to it.
+- **Middle panel:** OpenStreetMap (via Leaflet). Click the file input in the map header to upload a GeoJSON file defining your game boundary — it will draw and auto-zoom to it. A "DC Metro" checkbox overlays WMATA's metro lines and stations (regional dataset, loaded live from a public GeoJSON source).
 - **Right panel:** Team chat + a response-window timer (set minutes + label, Start/Pause/Reset).
+- **Hider board only:** a private "My Location" bar under the map — save your hiding spot via GPS, manual lat/lng, or a map click, then toggle "measure distance" to click anywhere and see the distance in miles. This is stored under its own `localStorage` key and is never written to chat or shared state, so it's never visible from the seeker board.
+
+Note: the boards no longer link to each other (by design) — share the two board URLs separately with hiders and seekers.
 
 ## Hosting on GitHub Pages
 1. Create a repo, add these files to the root (or a `/docs` folder).
 2. Repo Settings → Pages → set source to the branch/folder containing these files.
-3. Visit the published URL; `index.html` loads by default.
+3. Visit the published URL; `index.html` loads by default, and from there pick Hider or Seeker.
 
 ## Question bank JSON import format
 Either of these works:

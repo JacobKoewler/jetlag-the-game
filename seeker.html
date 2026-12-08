@@ -11,10 +11,6 @@
 
 <div class="topbar">
   <h1>🔍 Jet Lag: The Game <span class="team-badge" id="team-badge">seeker</span></h1>
-  <div class="links">
-    <a href="index.html">⇆ Switch Board</a>
-    <a href="hider.html">Hider Board</a>
-  </div>
 </div>
 
 <div class="layout">
@@ -45,7 +41,12 @@
   <div class="panel panel-middle">
     <div class="panel-header">
       <span>Game Map</span>
-      <input type="file" id="boundary-file" accept="application/json,.geojson" style="width:auto;" />
+      <div class="small-btn-row" style="gap:10px;">
+        <label style="font-size:0.8rem;display:flex;align-items:center;gap:4px;">
+          <input type="checkbox" id="metro-overlay-toggle" /> DC Metro
+        </label>
+        <input type="file" id="boundary-file" accept="application/json,.geojson" style="width:auto;" />
+      </div>
     </div>
     <div id="map"></div>
   </div>

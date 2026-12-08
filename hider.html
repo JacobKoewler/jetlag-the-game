@@ -11,10 +11,6 @@
 
 <div class="topbar">
   <h1>🙈 Jet Lag: The Game <span class="team-badge" id="team-badge">hider</span></h1>
-  <div class="links">
-    <a href="index.html">⇆ Switch Board</a>
-    <a href="seeker.html">Seeker Board</a>
-  </div>
 </div>
 
 <div class="layout">
@@ -45,9 +41,34 @@
   <div class="panel panel-middle">
     <div class="panel-header">
       <span>Game Map</span>
-      <input type="file" id="boundary-file" accept="application/json,.geojson" style="width:auto;" />
+      <div class="small-btn-row" style="gap:10px;">
+        <label style="font-size:0.8rem;display:flex;align-items:center;gap:4px;">
+          <input type="checkbox" id="metro-overlay-toggle" /> DC Metro
+        </label>
+        <input type="file" id="boundary-file" accept="application/json,.geojson" style="width:auto;" />
+      </div>
     </div>
     <div id="map"></div>
+
+    <!-- HIDER-ONLY: Saved location / distance tools -->
+    <div class="hider-location-bar">
+      <div class="hider-location-bar-title">📍 My Location <span style="color:var(--muted);font-weight:400;">(private — never sent to seekers/chat)</span></div>
+      <div class="hider-location-bar-row">
+        <span id="hider-location-info" style="font-size:0.85rem;color:var(--muted);">No location saved yet.</span>
+        <button id="hider-location-gps-btn" class="primary">Use My GPS</button>
+        <label style="font-size:0.8rem;display:flex;align-items:center;gap:4px;">
+          <input type="checkbox" id="hider-location-pick-mode" /> Click map to set
+        </label>
+        <label style="font-size:0.8rem;display:flex;align-items:center;gap:4px;">
+          <input type="checkbox" id="hider-distance-measure-mode" /> Click map to measure distance
+        </label>
+        <form id="hider-location-manual-form" style="display:flex;gap:6px;">
+          <input type="number" step="any" id="hider-location-lat" placeholder="Lat" style="width:80px;" />
+          <input type="number" step="any" id="hider-location-lng" placeholder="Lng" style="width:80px;" />
+          <button type="submit">Set</button>
+        </form>
+      </div>
+    </div>
   </div>
 
   <!-- RIGHT: Chat + Timer -->
