@@ -37,8 +37,17 @@ let metroLayerGroup = null;
 let metroLoaded = false;
 
 /* ---------------------------- STORAGE ADAPTER ---------------------------- */
-// Swap this block out for a realtime backend to get cross-device sync.
+// Cross-device sync now runs through Firebase Realtime Database when a valid
+// config is provided in firebase-config.js (window.FIREBASE_CONFIG). This is
+// REQUIRED for things like seeker GPS sharing to actually appear on a
+// different device's board. If no config is set, we fall back to the old
+// same-device-only localStorage + BroadcastChannel behavior so the site still
+// works out of the box before you finish Firebase setup (see README).
 const channel = ("BroadcastChannel" in window) ? new BroadcastChannel("jetlag_game") : null;
+const FIREBASE_GAME_PATH = "games/main"; // single shared game room
+
+let useFirebase = false;
+let fbRef = null;
 
 function defaultState() {
   return {
@@ -51,6 +60,33 @@ function defaultState() {
     seekerLocation: null,    // {lat, lng, updatedAt} or null when sharing is off
     updatedAt: Date.now()
   };
+}
+
+function initFirebaseIfConfigured() {
+  const cfg = window.FIREBASE_CONFIG;
+  if (!cfg || !cfg.apiKey || cfg.apiKey === "YOUR_API_KEY") {
+    console.info("Firebase not configured — using same-device-only sync. See README to enable cross-device sync.");
+    return;
+  }
+  try {
+    firebase.initializeApp(cfg);
+    fbRef = firebase.database().ref(FIREBASE_GAME_PATH);
+    useFirebase = true;
+
+    fbRef.on("value", (snapshot) => {
+      const val = snapshot.val();
+      if (val) {
+        state = { ...defaultState(), ...val };
+      } else {
+        state = defaultState();
+        fbRef.set(state);
+      }
+      renderAll();
+    });
+  } catch (e) {
+    console.warn("Firebase init failed, falling back to local-only sync.", e);
+    useFirebase = false;
+  }
 }
 
 function loadState() {
@@ -66,6 +102,10 @@ function loadState() {
 
 function saveState(state) {
   state.updatedAt = Date.now();
+  if (useFirebase && fbRef) {
+    fbRef.set(state);
+    return;
+  }
   localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
   if (channel) channel.postMessage({ type: "state-update" });
 }
@@ -111,7 +151,7 @@ function renderHiderLocation() {
 
   hiderMarker = L.marker([loc.lat, loc.lng], {
     title: "Your saved location"
-  }).addTo(map).bindPopup("📍 Saved hiding spot");
+  }).addTo(map).bindPopup("Saved hiding spot");
 
   if (info) {
     const t = new Date(loc.savedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
@@ -152,13 +192,13 @@ function renderSeekerLocation() {
 
   const icon = L.divIcon({
     className: "seeker-gps-icon",
-    html: "🔍",
-    iconSize: [24, 24]
+    html: "<span class='seeker-gps-dot'></span>",
+    iconSize: [18, 18]
   });
 
   seekerMarker = L.marker([loc.lat, loc.lng], { icon, title: "Seeker's live location" })
     .addTo(map)
-    .bindPopup("🔍 Seeker's live location");
+    .bindPopup("Seeker's live location");
 
   if (statusEl) {
     const t = new Date(loc.updatedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
@@ -227,12 +267,12 @@ async function loadMetroOverlay() {
         weight: 1,
         fillColor: "#fff",
         fillOpacity: 1
-      }).bindPopup(`🚇 ${feature.properties.NAME || "Metro Station"}`)
+      }).bindPopup(`${feature.properties.NAME || "Metro Station"}`)
     }).addTo(metroLayerGroup);
 
   } catch (e) {
     console.warn("Metro overlay failed to load", e);
-    addSystemMessage("⚠ Could not load DC Metro overlay (offline or source unavailable).");
+    addSystemMessage("Could not load DC Metro overlay (offline or source unavailable).");
     metroLoaded = false;
   }
 }
@@ -259,6 +299,7 @@ document.addEventListener("DOMContentLoaded", () => {
   renderAll();
   wireUpControls();
   startTimerLoop();
+  initFirebaseIfConfigured();
 
   if (TEAM === "hider") {
     renderHiderLocation();
@@ -268,7 +309,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
       if (pickMode?.checked) {
         saveHiderLocation(e.latlng.lat, e.latlng.lng);
-        addSystemMessage(`📍 Hider saved a new location (for distance questions).`);
+        addSystemMessage(`Hider saved a new location (for distance questions).`);
         pickMode.checked = false;
         return;
       }
@@ -280,7 +321,7 @@ document.addEventListener("DOMContentLoaded", () => {
         } else {
           L.popup()
             .setLatLng(e.latlng)
-            .setContent(`📏 ${dist.toFixed(2)} miles from your saved location`)
+            .setContent(`${dist.toFixed(2)} miles from your saved location`)
             .openOn(map);
         }
         measureMode.checked = false;
@@ -295,7 +336,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
   if (channel) {
     channel.onmessage = (ev) => {
-      if (ev.data && ev.data.type === "state-update") {
+      if (!useFirebase && ev.data && ev.data.type === "state-update") {
         state = loadState();
         renderAll();
       }
@@ -303,8 +344,9 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   // Fallback for browsers/contexts without BroadcastChannel: poll storage events
+  // (only relevant when Firebase isn't configured — see saveState()).
   window.addEventListener("storage", (e) => {
-    if (e.key === STORAGE_KEY) {
+    if (!useFirebase && e.key === STORAGE_KEY) {
       state = loadState();
       renderAll();
     }
@@ -396,7 +438,7 @@ function renderQuestions() {
         <div class="q-actions">
           <button data-action="ask" data-id="${q.id}" title="Send to chat">Ask</button>
           <button data-action="toggle" data-id="${q.id}" title="Mark used/unused">${q.used ? "Undo" : "Used"}</button>
-          <button data-action="delete" data-id="${q.id}" title="Delete">✕</button>
+          <button data-action="delete" data-id="${q.id}" title="Delete">Delete</button>
         </div>`;
       list.appendChild(item);
     });
@@ -514,7 +556,7 @@ function renderTimer() {
   if (remaining === 0 && state.timer.running) {
     state.timer.running = false;
     saveState(state);
-    addSystemMessage(`⏰ ${state.timer.label} has ended.`);
+    addSystemMessage(`${state.timer.label} has ended.`);
   }
 }
 
@@ -580,7 +622,7 @@ function wireUpControls() {
     state.timer.running = true;
     state.timer.label = document.getElementById("timer-label-input").value || "Response Window";
     saveState(state);
-    addSystemMessage(`⏱ ${state.timer.label} started: ${mins} min.`);
+    addSystemMessage(`${state.timer.label} started: ${mins} min.`);
     renderTimer();
   });
 
@@ -609,7 +651,7 @@ function wireUpControls() {
         (pos) => {
           saveHiderLocation(pos.coords.latitude, pos.coords.longitude);
           map.setView([pos.coords.latitude, pos.coords.longitude], 15);
-          addSystemMessage(`📍 Hider saved a new location (for distance questions).`);
+          addSystemMessage(`Hider saved a new location (for distance questions).`);
         },
         (err) => alert("Could not get your location: " + err.message)
       );
@@ -626,7 +668,7 @@ function wireUpControls() {
       if (Number.isNaN(lat) || Number.isNaN(lng)) return;
       saveHiderLocation(lat, lng);
       map.setView([lat, lng], 15);
-      addSystemMessage(`📍 Hider saved a new location (for distance questions).`);
+      addSystemMessage(`Hider saved a new location (for distance questions).`);
       manualForm.reset();
     });
   }
@@ -639,12 +681,12 @@ function wireUpControls() {
         startSeekerGPS();
         seekerGpsToggle.textContent = "Stop Sharing GPS";
         seekerGpsToggle.classList.add("active-gps");
-        addSystemMessage("🔍 Seeker turned ON live GPS sharing.");
+        addSystemMessage("Seeker turned ON live GPS sharing.");
       } else {
         stopSeekerGPS();
         seekerGpsToggle.textContent = "Share My GPS";
         seekerGpsToggle.classList.remove("active-gps");
-        addSystemMessage("🔍 Seeker turned OFF live GPS sharing.");
+        addSystemMessage("Seeker turned OFF live GPS sharing.");
       }
     });
   }

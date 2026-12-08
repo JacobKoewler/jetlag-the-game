@@ -10,7 +10,7 @@
 <body>
 
 <div class="topbar">
-  <h1>🔍 Jet Lag: The Game <span class="team-badge" id="team-badge">seeker</span></h1>
+  <h1>Jet Lag: The Game <span class="team-badge" id="team-badge">seeker</span></h1>
 </div>
 
 <div class="layout">
@@ -52,7 +52,7 @@
 
     <!-- SEEKER: live GPS sharing (also shown on hider board) -->
     <div class="hider-location-bar">
-      <div class="hider-location-bar-title">🔍 My Live Location <span style="color:var(--muted);font-weight:400;">(visible to both teams while sharing)</span></div>
+      <div class="hider-location-bar-title">My Live Location <span style="color:var(--muted);font-weight:400;">(visible to both teams while sharing)</span></div>
       <div class="hider-location-bar-row">
         <span id="seeker-location-info" style="font-size:0.85rem;color:var(--muted);">GPS sharing is off.</span>
         <button id="seeker-location-gps-toggle" class="primary">Share My GPS</button>
@@ -84,7 +84,7 @@
         <button id="timer-reset-btn">Reset</button>
       </div>
       <div class="small-btn-row">
-        <button id="reset-game-btn" style="width:100%;">⚠ Reset All Game Data</button>
+        <button id="reset-game-btn" style="width:100%;">Reset All Game Data</button>
       </div>
     </div>
   </div>
@@ -92,6 +92,10 @@
 </div>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<!-- Firebase (for cross-device sync — fill in firebase-config.js). Safe to leave even if unconfigured. -->
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-database-compat.js"></script>
+<script src="firebase-config.js"></script>
 <script>window.TEAM = "seeker";</script>
 <script src="app.js"></script>
 </body>

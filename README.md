@@ -36,18 +36,36 @@ Either of these works:
 ## Boundary file
 Upload any valid GeoJSON (Polygon/MultiPolygon/FeatureCollection) exported from geojson.io or similar.
 
-## ⚠️ Important: chat sync is local-only (for now)
-This board has no backend. Chat and question-bank state sync automatically
-between **browser tabs/windows on the same device** using `localStorage` +
-`BroadcastChannel` — handy for testing both boards side by side on one laptop.
+## Cross-device sync (REQUIRED for seeker GPS sharing to work)
+By default (no Firebase configured), chat/questions/timer/GPS only sync
+between **browser tabs on the same device** via `localStorage` +
+`BroadcastChannel` — fine for testing both boards on one laptop, but a
+hider's phone will never see a seeker's phone's GPS this way, since
+GitHub Pages serves static files with no server to relay anything.
 
-It will **not** sync between two separate phones/devices, since GitHub Pages
-serves static files only. To get real cross-device sync later, swap the
-"STORAGE ADAPTER" section at the top of `app.js` for a realtime backend such
-as Firebase Realtime Database, Firestore, or Supabase — the rest of the app
-(rendering, timer, map) doesn't need to change.
+To make GPS sharing (and chat/timer) actually sync across two different
+phones, set up the free Firebase Realtime Database backend — takes about
+10 minutes:
+
+1. Go to https://console.firebase.google.com → create a free project.
+2. **Build → Realtime Database → Create Database.** Start in **test mode**
+   (fine for a casual private game — don't put anything sensitive in it,
+   since test mode allows open read/write to anyone with the URL).
+3. **Project Settings → General → Your apps →** click the Web icon (`</>`)
+   to register a web app. Copy the `firebaseConfig` object shown.
+4. Open `firebase-config.js` in this repo and paste your values in place
+   of the `YOUR_...` placeholders.
+5. Upload/commit `firebase-config.js` to your repo (same as the other files).
+6. Reload both boards — the app auto-detects the config and switches from
+   local-only sync to live Firebase sync. No other code changes needed.
+
+If you skip this setup, everything else still works locally, but the
+Seeker's "Share My GPS" button won't show up on a Hider's device unless
+they're on the same browser (different tabs).
+
+## Files (updated)
+- `firebase-config.js` — your Firebase project keys; enables cross-device sync once filled in.
 
 ## Next steps (send details whenever ready)
 - Your actual question bank content
 - Any Jet Lag-specific rules you want baked in (curses, vetoes, specific timer presets, etc.)
-- Whether you want real cross-device sync (I can wire up Firebase for free-tier use)
