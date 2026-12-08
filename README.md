@@ -88,9 +88,16 @@ How each category resolves:
   play area, and keeps/removes the hider's cell depending on whether the
   seeker's nearest point matches.
 - **Matching (1st/2nd/3rd Admin. Division)** — uses DC Open Data's real
-  Ward / ANC / Neighborhood Cluster polygons. If the hider's saved spot
-  falls outside DC (Maryland/Virginia), the question is flagged as
-  unresolvable automatically rather than silently guessing.
+  Ward / ANC / Neighborhood Cluster polygons. For locations across the river
+  in Virginia (outside the DC dataset), it falls back to three hand-drawn
+  regions — **Rosslyn**, **Pentagon City**, and **Crystal City** — used as
+  the stand-in division at all three levels, per your instruction. These
+  boundaries are approximate (drawn at the developer's discretion along
+  Arlington, VA neighborhood lines) rather than official polygons; nudge the
+  coordinates in `VA_FALLBACK_REGIONS` in `app.js` if you want them tighter
+  to a specific street. If a location falls outside DC *and* all three VA
+  fallback regions, the question is flagged unresolvable rather than
+  silently guessing.
 - **Measuring** — same Voronoi-style "nearest reference" idea, but shades a
   closer/further region instead of a single cell. State Border uses DC's
   real boundary line; Body of Water and Coastline both use the

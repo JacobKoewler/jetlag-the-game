@@ -373,6 +373,28 @@ const ADMIN_DIVISION_NAME_FIELD = {
   "3rd admin. division": f => f.properties.NAME || f.properties.NBH_NAMES
 };
 
+// Fallback regions for when a saved/live location falls outside DC proper
+// (i.e. in Virginia). Per user instruction: treat the VA side as three
+// named regions — Rosslyn, Pentagon City, Crystal City — used as a stand-in
+// "admin division" for ALL THREE levels (1st/2nd/3rd) since there's no
+// official DC ward/ANC/cluster data out there. Boundaries are approximate
+// (hand-drawn along Arlington, VA neighborhood lines near the Potomac),
+// chosen at the developer's discretion per the user's request.
+const VA_FALLBACK_REGIONS = turf.featureCollection([
+  turf.polygon([[
+    [-77.0815, 38.9020], [-77.0700, 38.9020], [-77.0680, 38.8975],
+    [-77.0700, 38.8928], [-77.0815, 38.8928], [-77.0815, 38.9020]
+  ]], { NAME: "Rosslyn" }),
+  turf.polygon([[
+    [-77.0720, 38.8690], [-77.0540, 38.8690], [-77.0540, 38.8580],
+    [-77.0720, 38.8580], [-77.0720, 38.8690]
+  ]], { NAME: "Pentagon City" }),
+  turf.polygon([[
+    [-77.0640, 38.8580], [-77.0460, 38.8580], [-77.0460, 38.8450],
+    [-77.0640, 38.8450], [-77.0640, 38.8580]
+  ]], { NAME: "Crystal City" })
+]);
+
 const poiCache = {};        // subject -> turf FeatureCollection of points
 const adminCache = {};      // subject -> turf FeatureCollection of polygons
 let dcBoundaryLineCache = null;
@@ -417,6 +439,10 @@ async function fetchAdminDivision(subject) {
   const url = ADMIN_DIVISION_URLS[key];
   if (!url) return null;
   const geo = await fetchJSON(url);
+  // Merge in the VA fallback regions (Rosslyn/Pentagon City/Crystal City) so
+  // a location across the river still resolves to a named division instead
+  // of throwing "outside the dataset". Applies to all three admin levels.
+  geo.features = (geo.features || []).concat(VA_FALLBACK_REGIONS.features);
   adminCache[key] = geo;
   return geo;
 }
@@ -662,7 +688,7 @@ async function runEliminationComputeInner(question) {
       if (!geo) throw new Error(`No admin-division data for "${parsed.subject}".`);
       const nameFn = ADMIN_DIVISION_NAME_FIELD[parsed.subject];
       const hiderFeature = geo.features.find(f => turf.booleanPointInPolygon(turf.point([hiderLoc.lng, hiderLoc.lat]), f));
-      if (!hiderFeature) throw new Error("Hider's saved location falls outside the DC admin-division dataset (likely MD/VA) — treating as its own region.");
+      if (!hiderFeature) throw new Error("Hider's saved location falls outside both the DC dataset and the Rosslyn/Pentagon City/Crystal City fallback regions.");
       let result, msg;
       if (seekerLoc) {
         const seekerFeature = geo.features.find(f => turf.booleanPointInPolygon(turf.point([seekerLoc.lng, seekerLoc.lat]), f));
