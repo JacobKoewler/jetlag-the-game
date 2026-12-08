@@ -46,6 +46,9 @@ function defaultState() {
     chat: [],                // {id, from, text, ts}
     timer: { running: false, endsAt: null, durationSec: 600, label: "Response Window" },
     boundary: null,          // raw GeoJSON object
+    // Seeker GPS is intentionally part of the SHARED state (unlike hider
+    // location) because it's meant to be visible on BOTH boards.
+    seekerLocation: null,    // {lat, lng, updatedAt} or null when sharing is off
     updatedAt: Date.now()
   };
 }
@@ -72,6 +75,8 @@ let state = loadState();
 let map, boundaryLayer;
 let timerInterval = null;
 let hiderMarker = null;
+let seekerMarker = null;
+let seekerWatchId = null;
 
 /* ------------------------- HIDER LOCATION (private) ----------------------- */
 // Only ever read/written on the hider board. Kept out of the shared `state`
@@ -129,6 +134,69 @@ function computeDistanceToSaved(lat, lng) {
   const loc = loadHiderLocation();
   if (!loc) return null;
   return haversineMiles(loc.lat, loc.lng, lat, lng);
+}
+
+/* ------------------------- SEEKER LOCATION (shared) ------------------------ */
+// Unlike hider location, this lives in the shared `state` object on purpose —
+// it's meant to show up on BOTH the seeker board and the hider board.
+function renderSeekerLocation() {
+  if (seekerMarker) { map.removeLayer(seekerMarker); seekerMarker = null; }
+
+  const loc = state.seekerLocation;
+  const statusEl = document.getElementById("seeker-location-info");
+
+  if (!loc) {
+    if (statusEl) statusEl.textContent = "GPS sharing is off.";
+    return;
+  }
+
+  const icon = L.divIcon({
+    className: "seeker-gps-icon",
+    html: "🔍",
+    iconSize: [24, 24]
+  });
+
+  seekerMarker = L.marker([loc.lat, loc.lng], { icon, title: "Seeker's live location" })
+    .addTo(map)
+    .bindPopup("🔍 Seeker's live location");
+
+  if (statusEl) {
+    const t = new Date(loc.updatedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    statusEl.textContent = `Last updated ${t} — ${loc.lat.toFixed(5)}, ${loc.lng.toFixed(5)}`;
+  }
+}
+
+function startSeekerGPS() {
+  if (!navigator.geolocation) {
+    alert("Geolocation isn't available in this browser.");
+    return;
+  }
+  seekerWatchId = navigator.geolocation.watchPosition(
+    (pos) => {
+      state.seekerLocation = {
+        lat: pos.coords.latitude,
+        lng: pos.coords.longitude,
+        updatedAt: Date.now()
+      };
+      saveState(state);
+      renderSeekerLocation();
+    },
+    (err) => {
+      alert("Could not get your location: " + err.message);
+      stopSeekerGPS();
+    },
+    { enableHighAccuracy: true, maximumAge: 5000, timeout: 15000 }
+  );
+}
+
+function stopSeekerGPS() {
+  if (seekerWatchId !== null && navigator.geolocation) {
+    navigator.geolocation.clearWatch(seekerWatchId);
+    seekerWatchId = null;
+  }
+  state.seekerLocation = null;
+  saveState(state);
+  renderSeekerLocation();
 }
 
 /* ------------------------------ METRO OVERLAY ----------------------------- */
@@ -247,6 +315,7 @@ function renderAll() {
   renderQuestions();
   renderChat();
   renderTimer();
+  renderSeekerLocation();
   if (state.boundary) drawBoundary(state.boundary);
 }
 
@@ -562,9 +631,28 @@ function wireUpControls() {
     });
   }
 
+  // Seeker: toggle live GPS sharing (visible on both boards)
+  const seekerGpsToggle = document.getElementById("seeker-location-gps-toggle");
+  if (seekerGpsToggle) {
+    seekerGpsToggle.addEventListener("click", () => {
+      if (seekerWatchId === null) {
+        startSeekerGPS();
+        seekerGpsToggle.textContent = "Stop Sharing GPS";
+        seekerGpsToggle.classList.add("active-gps");
+        addSystemMessage("🔍 Seeker turned ON live GPS sharing.");
+      } else {
+        stopSeekerGPS();
+        seekerGpsToggle.textContent = "Share My GPS";
+        seekerGpsToggle.classList.remove("active-gps");
+        addSystemMessage("🔍 Seeker turned OFF live GPS sharing.");
+      }
+    });
+  }
+
   // Reset whole game state
   document.getElementById("reset-game-btn").addEventListener("click", () => {
     if (confirm("Reset ALL game data (questions, chat, timer, map)? This cannot be undone.")) {
+      if (seekerWatchId !== null) stopSeekerGPS();
       state = defaultState();
       saveState(state);
       renderAll();

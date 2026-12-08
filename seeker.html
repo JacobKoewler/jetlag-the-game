@@ -49,6 +49,15 @@
       </div>
     </div>
     <div id="map"></div>
+
+    <!-- SEEKER: live GPS sharing (also shown on hider board) -->
+    <div class="hider-location-bar">
+      <div class="hider-location-bar-title">🔍 My Live Location <span style="color:var(--muted);font-weight:400;">(visible to both teams while sharing)</span></div>
+      <div class="hider-location-bar-row">
+        <span id="seeker-location-info" style="font-size:0.85rem;color:var(--muted);">GPS sharing is off.</span>
+        <button id="seeker-location-gps-toggle" class="primary">Share My GPS</button>
+      </div>
+    </div>
   </div>
 
   <!-- RIGHT: Chat + Timer -->

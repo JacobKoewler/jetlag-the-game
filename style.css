@@ -135,6 +135,24 @@ html, body {
   font-size: 0.85rem;
 }
 
+button.active-gps {
+  background: var(--accent-seeker);
+  color: #fff;
+  border: none;
+  animation: pulse-gps 1.5s infinite;
+}
+@keyframes pulse-gps {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.65; }
+}
+
+.seeker-gps-icon {
+  font-size: 18px;
+  text-align: center;
+  line-height: 24px;
+  filter: drop-shadow(0 0 3px #000);
+}
+
 /* ---------- Buttons / inputs ---------- */
 button {
   cursor: pointer;
