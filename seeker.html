@@ -59,6 +59,20 @@
         <button id="seeker-location-gps-toggle" class="primary">Share My GPS</button>
       </div>
     </div>
+
+    <!-- SEEKER-ONLY: Thermometer control -->
+    <div class="hider-location-bar">
+      <div class="hider-location-bar-title">Thermometer</div>
+      <div class="hider-location-bar-row" id="thermometer-controls">
+        <select id="thermometer-distance">
+          <option value="0.1">1/10 mile</option>
+          <option value="0.5">1/2 mile</option>
+          <option value="2">2 miles</option>
+        </select>
+        <button id="thermometer-begin-btn" class="primary">Begin Thermometer</button>
+        <span id="thermometer-status" style="font-size:0.85rem;color:var(--muted);">Not running.</span>
+      </div>
+    </div>
   </div>
 
   <!-- RIGHT: Chat + Timer -->
@@ -91,6 +105,9 @@
 </div>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<!-- Turf.js (polygon math) + d3-delaunay (Voronoi) power the question elimination engine -->
+<script src="https://unpkg.com/@turf/turf@6/turf.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/d3-delaunay@6/dist/d3-delaunay.min.js"></script>
 <!-- Firebase (for cross-device sync — fill in firebase-config.js). Safe to leave even if unconfigured. -->
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-database-compat.js"></script>

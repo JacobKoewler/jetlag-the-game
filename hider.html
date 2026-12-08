@@ -78,6 +78,13 @@
         <span id="seeker-location-info" style="font-size:0.85rem;color:var(--muted);">GPS sharing is off.</span>
       </div>
     </div>
+
+    <!-- HIDER-ONLY: Active question answer panel -->
+    <div class="hider-location-bar" id="active-question-panel" style="display:none;">
+      <div class="hider-location-bar-title">Active Question</div>
+      <div id="active-question-text" style="font-size:0.85rem;margin-bottom:8px;"></div>
+      <div id="active-question-controls" class="small-btn-row"></div>
+    </div>
   </div>
 
   <!-- RIGHT: Chat + Timer -->
@@ -110,6 +117,9 @@
 </div>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<!-- Turf.js (polygon math) + d3-delaunay (Voronoi) power the question elimination engine -->
+<script src="https://unpkg.com/@turf/turf@6/turf.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/d3-delaunay@6/dist/d3-delaunay.min.js"></script>
 <!-- Firebase (for cross-device sync — fill in firebase-config.js). Safe to leave even if unconfigured. -->
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-database-compat.js"></script>

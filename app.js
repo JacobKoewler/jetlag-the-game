@@ -49,15 +49,85 @@ const FIREBASE_GAME_PATH = "games/main"; // single shared game room
 let useFirebase = false;
 let fbRef = null;
 
+// The real Jet Lag question bank, pre-loaded so both boards ship with it by
+// default (still fully editable/importable/clearable as before).
+const DEFAULT_QUESTIONS = [
+  { category: "Matching", text: "Is your nearest Transit Line the same as mine?" },
+  { category: "Matching", text: "Is your nearest Station's Name Length the same as mine?" },
+  { category: "Matching", text: "Is your nearest Street or Path the same as mine?" },
+  { category: "Matching", text: "Is your nearest 1st Admin. Division the same as mine?" },
+  { category: "Matching", text: "Is your nearest 2nd Admin. Division the same as mine?" },
+  { category: "Matching", text: "Is your nearest 3rd Admin. Division the same as mine?" },
+  { category: "Matching", text: "Is your nearest Park the same as mine?" },
+  { category: "Matching", text: "Is your nearest Monument the same as mine?" },
+  { category: "Matching", text: "Is your nearest Museum the same as mine?" },
+  { category: "Matching", text: "Is your nearest Stadium/Arena the same as mine?" },
+  { category: "Matching", text: "Is your nearest Golf Course the same as mine?" },
+  { category: "Matching", text: "Is your nearest Movie Theater the same as mine?" },
+  { category: "Matching", text: "Is your nearest Hospital the same as mine?" },
+  { category: "Matching", text: "Is your nearest Library the same as mine?" },
+  { category: "Matching", text: "Is your nearest Embassy the same as mine?" },
+  { category: "Matching", text: "Is your nearest University the same as mine?" },
+  { category: "Matching", text: "Is your nearest High School the same as mine?" },
+  { category: "Measuring", text: "Compared to me, are you closer to or further from a State Border" },
+  { category: "Measuring", text: "Compared to me, are you closer to or further from a Body of Water" },
+  { category: "Measuring", text: "Compared to me, are you closer to or further from a Coastline" },
+  { category: "Measuring", text: "Compared to me, are you closer to or further from a Park" },
+  { category: "Measuring", text: "Compared to me, are you closer to or further from a Monument" },
+  { category: "Measuring", text: "Compared to me, are you closer to or further from a Museum" },
+  { category: "Measuring", text: "Compared to me, are you closer to or further from a Stadium/Arena" },
+  { category: "Measuring", text: "Compared to me, are you closer to or further from a Golf Course" },
+  { category: "Measuring", text: "Compared to me, are you closer to or further from a Movie Theater" },
+  { category: "Measuring", text: "Compared to me, are you closer to or further from a Hospital" },
+  { category: "Measuring", text: "Compared to me, are you closer to or further from a Library" },
+  { category: "Measuring", text: "Compared to me, are you closer to or further from an Embassy" },
+  { category: "Measuring", text: "Compared to me, are you closer to or further from a University" },
+  { category: "Measuring", text: "Compared to me, are you closer to or further from a High School" },
+  { category: "Thermometer", text: "I've just traveled 1/10 Mile. Am I hotter or colder?" },
+  { category: "Thermometer", text: "I've just traveled 1/2 Mile. Am I hotter or colder?" },
+  { category: "Thermometer", text: "I've just traveled 2 Miles. Am I hotter or colder?" },
+  { category: "Radar", text: "Are you within 1/4 miles of me?" },
+  { category: "Radar", text: "Are you within 1/2 mile of me?" },
+  { category: "Radar", text: "Are you within 1 mile of me?" },
+  { category: "Radar", text: "Are you within 2 miles of me?" },
+  { category: "Tentacles", text: "Of all the museums within 1/2 mile of me, which are you closest to?" },
+  { category: "Tentacles", text: "Of all the Monuments within 1/2 mile of me, which are you closest to?" },
+  { category: "Photos", text: "Send a photo of a monument (must be on google maps)" },
+  { category: "Photos", text: "Send a photo of a tree." },
+  { category: "Photos", text: "Send a photo of the sky." },
+  { category: "Photos", text: "Send a photo of you." },
+  { category: "Photos", text: "Send a photo of the tallest structure in your sightline." },
+  { category: "Photos", text: "Send a photo of any building visible from station." },
+  { category: "Photos", text: "Send a photo of the tallest building visible from your station." },
+  { category: "Photos", text: "Trace nearest street or path." },
+  { category: "Photos", text: "Send a photo of two buildings." },
+  { category: "Photos", text: "Send a photo of a restarunt interior." },
+  { category: "Photos", text: "Send a photo of your train station platform." },
+  { category: "Photos", text: "Send a photo of a park." },
+  { category: "Photos", text: "Send a photo of a grocery store aisle." },
+  { category: "Photos", text: "Send a photo of a place of worship." },
+  { category: "Photos", text: "Send a 1/4 mile of streets traced." },
+  { category: "Photos", text: "Send a photo of the biggest body of water in your zone." },
+  { category: "Photos", text: "Send a photo of your nearest Embassy." },
+];
+
 function defaultState() {
   return {
-    questions: [],          // {id, category, text, used}
+    questions: DEFAULT_QUESTIONS.map(q => ({ id: crypto.randomUUID(), category: q.category, text: q.text, used: false })),
+                             // {id, category, text, used}
     chat: [],                // {id, from, text, ts}
     timer: { running: false, endsAt: null, durationSec: 600, label: "Response Window" },
     boundary: null,          // raw GeoJSON object
     // Seeker GPS is intentionally part of the SHARED state (unlike hider
     // location) because it's meant to be visible on BOTH boards.
     seekerLocation: null,    // {lat, lng, updatedAt} or null when sharing is off
+    // Question-elimination engine state (see ELIMINATION ENGINE section below).
+    // remainingZone: GeoJSON geometry of where the hider could still be.
+    // eliminatedGeojson: GeoJSON geometry of the ruled-out area (boundary minus remainingZone) —
+    // only ever RENDERED on the seeker board, per design (hider board never shows it).
+    remainingZone: null,
+    eliminatedGeojson: null,
+    thermometer: { active: false, awaitingAnswer: false, distanceMi: null, startLoc: null, endLoc: null },
     updatedAt: Date.now()
   };
 }
@@ -239,6 +309,535 @@ function stopSeekerGPS() {
   renderSeekerLocation();
 }
 
+/* ============================================================================
+   QUESTION ELIMINATION ENGINE
+   ----------------------------------------------------------------------------
+   Figures out what kind of Jet Lag question was asked, fetches whatever real
+   geodata it needs (POIs via Overpass, DC Wards/ANC/Clusters, rivers, the
+   DC/MD/VA boundary), and narrows `state.remainingZone` down automatically
+   using the HIDER's private saved location + the SEEKER's shared live GPS —
+   no manual answering needed except Thermometer's travel step.
+
+   IMPORTANT ASYMMETRY (by design, per user spec):
+   - The math needs the hider's PRIVATE location, which only ever lives in
+     this browser tab on the hider board (see HIDER LOCATION section above).
+   - So actual computation always happens on the HIDER board, triggered by a
+     shared `pendingComputation` flag any board can set by clicking "Ask".
+   - The RESULT (remaining/eliminated polygon + a plain-language chat message)
+     is written to shared state — but the shaded "eliminated area" is only
+     ever RENDERED on the SEEKER board (renderElimination() below no-ops on
+     the hider board), exactly as requested.
+
+   APPROXIMATIONS (documented, see README):
+   - Matching/Tentacles use a Euclidean Voronoi partition (d3-delaunay) of
+     the relevant point dataset, clipped to the play boundary — a very close
+     stand-in for "nearest of these points," good enough for foot/transit-
+     scale play.
+   - Measuring (vs. a POI type, State Border, Body of Water, or Coastline)
+     uses a sampled distance-field grid rather than an exact medial-axis
+     curve — fine-grained enough (~45x45 cells) to look right on the map.
+   - "Coastline" is treated the same as "Body of Water" (Potomac/Anacostia
+     rivers), and "State Border" uses DC's official boundary line — per your
+     instructions.
+   - High School uses OSM amenity=school (OSM doesn't reliably separate
+     school levels in DC); "nearest Street or Path" has no reliable
+     automatic geometry and is intentionally left manual (posts to chat only).
+   ========================================================================= */
+
+const OVERPASS_URL = "https://overpass-api.de/api/interpreter";
+const NOMINATIM_URL = "https://nominatim.openstreetmap.org/search";
+
+// subject (as it appears in the CSV, lowercased) -> Overpass tag filter
+const POI_OVERPASS_TAGS = {
+  "park": '["leisure"="park"]',
+  "monument": '["historic"~"monument|memorial"]',
+  "museum": '["tourism"="museum"]',
+  "stadium/arena": '["leisure"="stadium"]',
+  "golf course": '["leisure"="golf_course"]',
+  "movie theater": '["amenity"="cinema"]',
+  "hospital": '["amenity"="hospital"]',
+  "library": '["amenity"="library"]',
+  "embassy": '["office"="diplomatic"]',
+  "university": '["amenity"="university"]',
+  "high school": '["amenity"="school"]'
+};
+
+const ADMIN_DIVISION_URLS = {
+  "1st admin. division": "https://opendata.dc.gov/api/download/v1/items/c5cd8b40fb784548a6680aead5f919ed/geojson?layers=53", // Wards
+  "2nd admin. division": "https://opendata.dc.gov/api/download/v1/items/43abcd2b386345228114505b188d58f1/geojson?layers=54", // ANCs
+  "3rd admin. division": "https://opendata.dc.gov/api/download/v1/items/f6c703ebe2534fc3800609a07bad8f5b/geojson?layers=17" // Neighborhood Clusters
+};
+const ADMIN_DIVISION_NAME_FIELD = {
+  "1st admin. division": f => f.properties.NAME || f.properties.WARD_LABEL || `Ward ${f.properties.WARD || ""}`,
+  "2nd admin. division": f => f.properties.NAME,
+  "3rd admin. division": f => f.properties.NAME || f.properties.NBH_NAMES
+};
+
+const poiCache = {};        // subject -> turf FeatureCollection of points
+const adminCache = {};      // subject -> turf FeatureCollection of polygons
+let dcBoundaryLineCache = null;
+let riverLineCache = null;
+
+async function fetchJSON(url) {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`Fetch failed (${res.status}): ${url}`);
+  return res.json();
+}
+
+function overpassBBoxFromBoundary() {
+  if (!state.boundary) return null;
+  const bbox = turf.bbox(state.boundary); // [minX,minY,maxX,maxY]
+  return `${bbox[1]},${bbox[0]},${bbox[3]},${bbox[2]}`; // Overpass wants S,W,N,E
+}
+
+async function fetchPOIs(subject) {
+  const key = subject.toLowerCase();
+  if (poiCache[key]) return poiCache[key];
+  const tag = POI_OVERPASS_TAGS[key];
+  const bbox = overpassBBoxFromBoundary();
+  if (!tag || !bbox) return null;
+  const query = `[out:json][timeout:25];(node${tag}(${bbox});way${tag}(${bbox});relation${tag}(${bbox}););out center;`;
+  const data = await fetchJSON(`${OVERPASS_URL}?data=${encodeURIComponent(query)}`);
+  const points = (data.elements || []).map(el => {
+    const lat = el.lat ?? el.center?.lat;
+    const lon = el.lon ?? el.center?.lon;
+    if (lat == null || lon == null) return null;
+    return turf.point([lon, lat], { name: el.tags?.name || subject, id: el.id });
+  }).filter(Boolean);
+  const fc = turf.featureCollection(points);
+  // Clip to the actual play boundary so only in-play POIs count.
+  const clipped = turf.featureCollection(points.filter(p => turf.booleanPointInPolygon(p, state.boundary)));
+  poiCache[key] = clipped.features.length ? clipped : fc;
+  return poiCache[key];
+}
+
+async function fetchAdminDivision(subject) {
+  const key = subject.toLowerCase();
+  if (adminCache[key]) return adminCache[key];
+  const url = ADMIN_DIVISION_URLS[key];
+  if (!url) return null;
+  const geo = await fetchJSON(url);
+  adminCache[key] = geo;
+  return geo;
+}
+
+async function fetchDcBoundaryLine() {
+  if (dcBoundaryLineCache) return dcBoundaryLineCache;
+  const data = await fetchJSON(`${NOMINATIM_URL}?q=${encodeURIComponent("District of Columbia, United States")}&polygon_geojson=1&format=json&limit=1`);
+  const poly = data?.[0]?.geojson;
+  if (!poly) return null;
+  dcBoundaryLineCache = turf.polygonToLine(poly);
+  return dcBoundaryLineCache;
+}
+
+async function fetchRiverLine() {
+  if (riverLineCache) return riverLineCache;
+  const bbox = overpassBBoxFromBoundary();
+  if (!bbox) return null;
+  const query = `[out:json][timeout:25];(way["waterway"="river"]["name"~"Potomac|Anacostia"](${bbox}););out geom;`;
+  const data = await fetchJSON(`${OVERPASS_URL}?data=${encodeURIComponent(query)}`);
+  const lines = (data.elements || [])
+    .filter(el => el.geometry)
+    .map(el => turf.lineString(el.geometry.map(pt => [pt.lon, pt.lat])));
+  if (!lines.length) return null;
+  riverLineCache = turf.featureCollection(lines);
+  return riverLineCache;
+}
+
+/* ---------------------- Voronoi partition (Matching/Tentacles) ------------- */
+function voronoiCells(points, clipPolygon) {
+  // points: array of [lng,lat]; returns array of {feature: turf polygon, index}
+  const bbox = turf.bbox(clipPolygon);
+  const delaunay = d3.Delaunay.from(points);
+  const voronoi = delaunay.voronoi([bbox[0], bbox[1], bbox[2], bbox[3]]);
+  const cells = [];
+  for (let i = 0; i < points.length; i++) {
+    const cellPoly = voronoi.cellPolygon(i);
+    if (!cellPoly) continue;
+    try {
+      const turfCell = turf.polygon([cellPoly]);
+      const clipped = turf.intersect(turfCell, clipPolygon);
+      if (clipped) cells.push({ index: i, feature: clipped });
+    } catch (e) { /* skip degenerate cells */ }
+  }
+  return cells;
+}
+
+function nearestIndex(points, lngLat) {
+  let best = -1, bestDist = Infinity;
+  points.forEach((p, i) => {
+    const d = haversineMiles(lngLat[1], lngLat[0], p[1], p[0]);
+    if (d < bestDist) { bestDist = d; best = i; }
+  });
+  return best;
+}
+
+/* -------------------- Distance-field grid (Measuring) ---------------------- */
+// Approximates "closer to / further from nearest X" as a shaded region by
+// sampling a grid of cells across the remaining zone.
+function distanceFieldToPoints(lngLat, points) {
+  let best = Infinity;
+  points.forEach(p => { best = Math.min(best, haversineMiles(lngLat[1], lngLat[0], p[1], p[0])); });
+  return best;
+}
+function distanceFieldToLine(lngLat, lineFeatureOrCollection) {
+  const pt = turf.point(lngLat);
+  if (lineFeatureOrCollection.type === "FeatureCollection") {
+    let best = Infinity;
+    lineFeatureOrCollection.features.forEach(f => {
+      best = Math.min(best, turf.pointToLineDistance(pt, f, { units: "miles" }));
+    });
+    return best;
+  }
+  return turf.pointToLineDistance(pt, lineFeatureOrCollection, { units: "miles" });
+}
+
+function computeMeasuringMask(remainingPolygon, referencePointsOrLine, seekerDist, keepCloser, isLine) {
+  const grid = turf.pointGrid(turf.bbox(remainingPolygon), 0.12, { units: "miles", mask: remainingPolygon });
+  const matching = grid.features.filter(pt => {
+    const d = isLine
+      ? distanceFieldToLine(pt.geometry.coordinates, referencePointsOrLine)
+      : distanceFieldToPoints(pt.geometry.coordinates, referencePointsOrLine);
+    return keepCloser ? d <= seekerDist : d > seekerDist;
+  });
+  if (!matching.length) return null;
+  // Build small squares around each matching grid point and union them —
+  // a lightweight way to turn sample points into a shaded polygon region.
+  const cellSize = 0.12;
+  const squares = matching.map(pt => {
+    const [lng, lat] = pt.geometry.coordinates;
+    const dLat = cellSize / 69; // ~miles per degree latitude
+    const dLng = cellSize / (69 * Math.cos(lat * Math.PI / 180));
+    return turf.polygon([[
+      [lng - dLng, lat - dLat], [lng + dLng, lat - dLat],
+      [lng + dLng, lat + dLat], [lng - dLng, lat + dLat],
+      [lng - dLng, lat - dLat]
+    ]]);
+  });
+  let union = squares[0];
+  for (let i = 1; i < squares.length; i++) {
+    try { union = turf.union(union, squares[i]); } catch (e) { /* skip bad geometry */ }
+  }
+  try { return turf.intersect(union, remainingPolygon); } catch (e) { return union; }
+}
+
+/* ------------------------------ Thermometer bisector ------------------------ */
+function bisectByTwoPoints(polygon, p1LngLat, p2LngLat, keepCloserToP2) {
+  const p1 = turf.point(p1LngLat), p2 = turf.point(p2LngLat);
+  const mid = turf.midpoint(p1, p2);
+  const bearing = turf.bearing(p1, p2);
+  const farDist = 200; // miles — long enough to cross any realistic play area
+  const perpA = turf.destination(mid, farDist, bearing + 90, { units: "miles" });
+  const perpB = turf.destination(mid, farDist, bearing - 90, { units: "miles" });
+  // Build a half-plane rectangle on the p2 side of the bisector line.
+  const sideA = turf.destination(perpA, farDist, bearing, { units: "miles" });
+  const sideB = turf.destination(perpB, farDist, bearing, { units: "miles" });
+  const halfP2 = turf.polygon([[
+    perpA.geometry.coordinates, perpB.geometry.coordinates,
+    sideB.geometry.coordinates, sideA.geometry.coordinates,
+    perpA.geometry.coordinates
+  ]]);
+  try {
+    const p2Half = turf.intersect(polygon, halfP2);
+    if (keepCloserToP2) return p2Half;
+    return turf.difference(polygon, halfP2);
+  } catch (e) {
+    return polygon;
+  }
+}
+
+/* -------------------------- Question type parsing --------------------------- */
+function parseQuestion(q) {
+  const t = q.text.trim();
+  let m;
+  if ((m = t.match(/^Is your nearest (.+?) the same as mine\?$/i))) {
+    const subject = m[1].toLowerCase();
+    if (subject.includes("admin")) return { type: "matching-admin", subject: m[1].toLowerCase() };
+    if (subject.includes("transit line")) return { type: "matching-transitline", subject };
+    if (subject.includes("station's name length")) return { type: "matching-namelen", subject };
+    if (subject.includes("street") || subject.includes("path")) return { type: "manual", subject };
+    if (POI_OVERPASS_TAGS[subject]) return { type: "matching-poi", subject };
+    return { type: "manual", subject };
+  }
+  if ((m = t.match(/closer to or further from (?:a|an) (.+)$/i))) {
+    const subject = m[1].toLowerCase().replace(/\.$/, "");
+    if (subject.includes("state border")) return { type: "measuring-line", subject: "state border" };
+    if (subject.includes("body of water")) return { type: "measuring-line", subject: "body of water" };
+    if (subject.includes("coastline")) return { type: "measuring-line", subject: "body of water" }; // per user: treat same as water
+    if (POI_OVERPASS_TAGS[subject]) return { type: "measuring-poi", subject };
+    return { type: "manual", subject };
+  }
+  if ((m = t.match(/traveled\s+([\d/.]+)\s*Miles?\. Am I hotter or colder\?/i))) {
+    return { type: "thermometer", distanceMi: fractionToNumber(m[1]) };
+  }
+  if ((m = t.match(/within\s+([\d/.]+)\s*miles? of me\?/i))) {
+    return { type: "radar", distanceMi: fractionToNumber(m[1]) };
+  }
+  if ((m = t.match(/Of all the (.+?) within ([\d/.]+) mile of me, which are you closest to\?/i))) {
+    return { type: "tentacles", subject: m[1].toLowerCase().replace(/s$/, ""), radiusMi: fractionToNumber(m[2]) };
+  }
+  if (q.category && q.category.toLowerCase() === "photos") return { type: "photo" };
+  return { type: "manual" };
+}
+
+function fractionToNumber(str) {
+  if (str.includes("/")) {
+    const [a, b] = str.split("/").map(Number);
+    return a / b;
+  }
+  return parseFloat(str);
+}
+
+/* ----------------------------- Compute + apply ------------------------------ */
+// Runs ONLY on the hider board (needs the private location). Triggered when
+// this board notices state.pendingComputation pointing at a question it
+// hasn't resolved yet.
+let isComputing = false;
+async function runEliminationCompute(question) {
+  if (isComputing) return; // guard against overlapping async runs from repeated renderAll() calls
+  isComputing = true;
+  try {
+    await runEliminationComputeInner(question);
+  } finally {
+    isComputing = false;
+  }
+}
+async function runEliminationComputeInner(question) {
+  const hiderLoc = loadHiderLocation();
+  if (!hiderLoc) {
+    addSystemMessage(`Cannot auto-resolve "${question.text}" — hider hasn't saved a location yet.`);
+    state.pendingComputation = null;
+    saveState(state);
+    return;
+  }
+  const seekerLoc = state.seekerLocation;
+  const parsed = parseQuestion(question);
+  const baseZone = state.remainingZone || state.boundary;
+  if (!baseZone) {
+    addSystemMessage("Upload a game boundary before asking geometry-based questions.");
+    state.pendingComputation = null;
+    saveState(state);
+    return;
+  }
+
+  try {
+    if (parsed.type === "radar") {
+      if (!seekerLoc) throw new Error("Seeker must share GPS first.");
+      const dist = haversineMiles(hiderLoc.lat, hiderLoc.lng, seekerLoc.lat, seekerLoc.lng);
+      const within = dist <= parsed.distanceMi;
+      const circle = turf.circle([seekerLoc.lng, seekerLoc.lat], parsed.distanceMi, { units: "miles" });
+      const result = within ? turf.intersect(baseZone, circle) : turf.difference(baseZone, circle);
+      finalizeComputation(question, result, `Radar (${parsed.distanceMi}mi): ${within ? "YES, within range" : "NO, outside range"}.`);
+
+    } else if (parsed.type === "matching-poi" || parsed.type === "tentacles") {
+      if (!seekerLoc) throw new Error("Seeker must share GPS first.");
+      let pois = await fetchPOIs(parsed.subject);
+      if (!pois || !pois.features.length) throw new Error(`No "${parsed.subject}" POIs found in play area.`);
+      let candidatePts = pois.features.map(f => f.geometry.coordinates);
+      let clipPoly = baseZone;
+      if (parsed.type === "tentacles") {
+        const circle = turf.circle([seekerLoc.lng, seekerLoc.lat], parsed.radiusMi, { units: "miles" });
+        candidatePts = candidatePts.filter(p => turf.booleanPointInPolygon(turf.point(p), circle));
+        if (!candidatePts.length) throw new Error("No qualifying POIs within that radius of the seeker.");
+        clipPoly = turf.intersect(baseZone, circle) || baseZone;
+      }
+      const cells = voronoiCells(candidatePts, clipPoly);
+      const hiderIdx = nearestIndex(candidatePts, [hiderLoc.lng, hiderLoc.lat]);
+      const chosenCell = cells.find(c => c.index === hiderIdx);
+      let result, msg;
+      if (parsed.type === "tentacles") {
+        result = chosenCell ? chosenCell.feature : clipPoly;
+        msg = `Tentacles (${parsed.subject}s): Hider is closest to the one nearest their hidden spot — zone narrowed.`;
+      } else {
+        const seekerIdx = nearestIndex(candidatePts, [seekerLoc.lng, seekerLoc.lat]);
+        const same = seekerIdx === hiderIdx;
+        result = same && chosenCell ? chosenCell.feature
+          : (chosenCell ? turf.difference(baseZone, chosenCell.feature) : baseZone);
+        msg = `Matching (nearest ${parsed.subject}): ${same ? "YES, same" : "NO, different"}.`;
+      }
+      finalizeComputation(question, result, msg);
+
+    } else if (parsed.type === "matching-admin") {
+      const geo = await fetchAdminDivision(parsed.subject);
+      if (!geo) throw new Error(`No admin-division data for "${parsed.subject}".`);
+      const nameFn = ADMIN_DIVISION_NAME_FIELD[parsed.subject];
+      const hiderFeature = geo.features.find(f => turf.booleanPointInPolygon(turf.point([hiderLoc.lng, hiderLoc.lat]), f));
+      if (!hiderFeature) throw new Error("Hider's saved location falls outside the DC admin-division dataset (likely MD/VA) — treating as its own region.");
+      let result, msg;
+      if (seekerLoc) {
+        const seekerFeature = geo.features.find(f => turf.booleanPointInPolygon(turf.point([seekerLoc.lng, seekerLoc.lat]), f));
+        const same = seekerFeature && nameFn(seekerFeature) === nameFn(hiderFeature);
+        result = same ? turf.intersect(baseZone, hiderFeature) : turf.difference(baseZone, hiderFeature);
+        msg = `Matching (${parsed.subject}): ${same ? "YES, same" : "NO, different"} (hider's is "${nameFn(hiderFeature)}").`;
+      } else {
+        result = turf.intersect(baseZone, hiderFeature);
+        msg = `Matching (${parsed.subject}): hider's division is "${nameFn(hiderFeature)}" (seeker location unknown — can't compare, showing hider's division only).`;
+      }
+      finalizeComputation(question, result || baseZone, msg);
+
+    } else if (parsed.type === "matching-transitline" || parsed.type === "matching-namelen") {
+      if (!seekerLoc) throw new Error("Seeker must share GPS first.");
+      if (!metroLoaded) await loadMetroOverlay();
+      const stations = metroStationFeatures();
+      if (!stations.length) throw new Error("Metro station data not loaded yet — toggle DC Metro on first.");
+      const groupKey = (f) => parsed.type === "matching-transitline"
+        ? (f.properties.LINE || f.properties.NAME || "").toLowerCase()
+        : String((f.properties.NAME || "").length);
+      const hiderNearest = stations.reduce((best, f) => {
+        const d = haversineMiles(hiderLoc.lat, hiderLoc.lng, f.geometry.coordinates[1], f.geometry.coordinates[0]);
+        return (!best || d < best.d) ? { f, d } : best;
+      }, null);
+      const seekerNearest = stations.reduce((best, f) => {
+        const d = haversineMiles(seekerLoc.lat, seekerLoc.lng, f.geometry.coordinates[1], f.geometry.coordinates[0]);
+        return (!best || d < best.d) ? { f, d } : best;
+      }, null);
+      const same = groupKey(hiderNearest.f) === groupKey(seekerNearest.f);
+      const groupFeatures = stations.filter(f => groupKey(f) === groupKey(hiderNearest.f));
+      const cells = voronoiCells(stations.map(f => f.geometry.coordinates), baseZone);
+      const groupCells = cells.filter(c => groupFeatures.includes(stations[c.index]));
+      let groupUnion = groupCells[0]?.feature;
+      for (let i = 1; i < groupCells.length; i++) {
+        try { groupUnion = turf.union(groupUnion, groupCells[i].feature); } catch (e) {}
+      }
+      const result = same ? (groupUnion ? turf.intersect(baseZone, groupUnion) : baseZone)
+        : (groupUnion ? turf.difference(baseZone, groupUnion) : baseZone);
+      finalizeComputation(question, result, `Matching (${parsed.subject}): ${same ? "YES, same" : "NO, different"}.`);
+
+    } else if (parsed.type === "measuring-poi" || parsed.type === "measuring-line") {
+      if (!seekerLoc) throw new Error("Seeker must share GPS first.");
+      let refData, isLine = parsed.type === "measuring-line";
+      if (isLine) {
+        refData = parsed.subject === "state border" ? await fetchDcBoundaryLine() : await fetchRiverLine();
+      } else {
+        const pois = await fetchPOIs(parsed.subject);
+        refData = pois ? pois.features.map(f => f.geometry.coordinates) : null;
+      }
+      if (!refData) throw new Error(`Couldn't load reference data for "${parsed.subject}".`);
+      const seekerDist = isLine
+        ? distanceFieldToLine([seekerLoc.lng, seekerLoc.lat], refData)
+        : distanceFieldToPoints([seekerLoc.lng, seekerLoc.lat], refData);
+      const hiderDist = isLine
+        ? distanceFieldToLine([hiderLoc.lng, hiderLoc.lat], refData)
+        : distanceFieldToPoints([hiderLoc.lng, hiderLoc.lat], refData);
+      const closer = hiderDist <= seekerDist;
+      const mask = computeMeasuringMask(baseZone, refData, seekerDist, closer, isLine);
+      finalizeComputation(question, mask || baseZone, `Measuring (${parsed.subject}): hider is ${closer ? "CLOSER" : "FURTHER"} than the seeker.`);
+
+    } else {
+      addSystemMessage(`"${question.text}" needs a manual answer — no automatic geometry available for this one.`);
+      state.pendingComputation = null;
+      saveState(state);
+    }
+  } catch (e) {
+    console.warn("Elimination compute failed", e);
+    addSystemMessage(`Couldn't auto-resolve "${question.text}": ${e.message}`);
+    state.pendingComputation = null;
+    saveState(state);
+  }
+}
+
+function finalizeComputation(question, newRemaining, chatMsg) {
+  if (newRemaining) {
+    state.remainingZone = newRemaining;
+    try { state.eliminatedGeojson = turf.difference(state.boundary, newRemaining); } catch (e) { state.eliminatedGeojson = null; }
+  }
+  state.pendingComputation = null;
+  const q = state.questions.find(qq => qq.id === question.id);
+  if (q) q.used = true;
+  addChatMessage("system", `[Answer] ${chatMsg}`);
+  saveState(state);
+  renderAll();
+}
+
+function metroStationFeatures() {
+  if (!metroLayerGroup) return [];
+  const out = [];
+  metroLayerGroup.eachLayer(layer => {
+    if (layer.feature && layer.feature.geometry?.type === "Point") out.push(layer.feature);
+    if (layer.eachLayer) layer.eachLayer(sub => {
+      if (sub.feature && sub.feature.geometry?.type === "Point") out.push(sub.feature);
+    });
+  });
+  return out;
+}
+
+/* ---------------------------- Elimination render ---------------------------- */
+let eliminationLayer = null;
+function renderElimination() {
+  if (eliminationLayer) { map.removeLayer(eliminationLayer); eliminationLayer = null; }
+  // Per spec: shaded eliminated area is SEEKER-BOARD ONLY.
+  if (TEAM !== "seeker" || !state.eliminatedGeojson) return;
+  eliminationLayer = L.geoJSON(state.eliminatedGeojson, {
+    style: { color: "#ff2e63", weight: 1, fillColor: "#ff2e63", fillOpacity: 0.28 }
+  }).addTo(map);
+}
+
+/* ------------------------------ Thermometer flow ---------------------------- */
+function renderThermometer() {
+  const statusEl = document.getElementById("thermometer-status");
+  if (!statusEl) return;
+  const th = state.thermometer || {};
+  if (th.active) statusEl.textContent = `Running — travel ${th.distanceMi}mi from start point...`;
+  else if (th.awaitingAnswer) statusEl.textContent = "Distance reached — awaiting hider's answer...";
+  else statusEl.textContent = "Not running.";
+}
+
+function beginThermometer(distanceMi) {
+  if (!state.seekerLocation) {
+    alert("Turn on GPS sharing first so your start point can be recorded.");
+    return;
+  }
+  state.thermometer = { active: true, awaitingAnswer: false, distanceMi, startLoc: { ...state.seekerLocation }, endLoc: null };
+  saveState(state);
+  addSystemMessage(`Seeker began a Thermometer — must travel ${distanceMi} mi.`);
+  renderThermometer();
+}
+
+// Called continuously (seeker board) whenever seekerLocation updates.
+function checkThermometerProgress() {
+  const th = state.thermometer;
+  if (!th || !th.active || !state.seekerLocation) return;
+  const d = haversineMiles(th.startLoc.lat, th.startLoc.lng, state.seekerLocation.lat, state.seekerLocation.lng);
+  if (d >= th.distanceMi) {
+    state.thermometer = { ...th, active: false, awaitingAnswer: true, endLoc: { ...state.seekerLocation } };
+    saveState(state);
+    addSystemMessage(`Seeker has traveled ${th.distanceMi} mi — awaiting hider's automatic answer.`);
+    renderThermometer();
+  }
+}
+
+// Called on the HIDER board whenever shared state changes — resolves the
+// thermometer using the hider's private location, with zero manual input.
+function maybeResolveThermometer() {
+  if (TEAM !== "hider") return;
+  const th = state.thermometer;
+  if (!th || !th.awaitingAnswer || !th.endLoc) return;
+  const hiderLoc = loadHiderLocation();
+  if (!hiderLoc) return;
+  const baseZone = state.remainingZone || state.boundary;
+  if (!baseZone) return;
+
+  const distStart = haversineMiles(hiderLoc.lat, hiderLoc.lng, th.startLoc.lat, th.startLoc.lng);
+  const distEnd = haversineMiles(hiderLoc.lat, hiderLoc.lng, th.endLoc.lat, th.endLoc.lng);
+  const warmer = distEnd < distStart;
+  try {
+    const result = bisectByTwoPoints(
+      baseZone,
+      [th.startLoc.lng, th.startLoc.lat],
+      [th.endLoc.lng, th.endLoc.lat],
+      warmer // keep the half closer to the END point if warmer
+    );
+    state.remainingZone = result;
+    state.eliminatedGeojson = turf.difference(state.boundary, result);
+  } catch (e) {
+    console.warn("Thermometer bisect failed", e);
+  }
+  state.thermometer = { active: false, awaitingAnswer: false, distanceMi: null, startLoc: null, endLoc: null };
+  addChatMessage("system", `[Answer] Thermometer: Hider says ${warmer ? "WARMER" : "COLDER"}.`);
+  saveState(state);
+  renderAll();
+}
+
 /* ------------------------------ METRO OVERLAY ----------------------------- */
 async function loadMetroOverlay() {
   if (metroLoaded) return;
@@ -358,7 +957,23 @@ function renderAll() {
   renderChat();
   renderTimer();
   renderSeekerLocation();
+  renderElimination();
+  renderThermometer();
   if (state.boundary) drawBoundary(state.boundary);
+
+  // Elimination-engine side effects (safe to call on every render; each
+  // function below no-ops unless there's actually something to do).
+  if (TEAM === "hider") {
+    if (state.pendingComputation) {
+      const q = state.questions.find(qq => qq.id === state.pendingComputation);
+      if (q) runEliminationCompute(q);
+      else { state.pendingComputation = null; }
+    }
+    maybeResolveThermometer();
+  }
+  if (TEAM === "seeker") {
+    checkThermometerProgress();
+  }
 }
 
 /* -------------------------------- MAP ------------------------------------ */
@@ -460,7 +1075,19 @@ function renderQuestions() {
         state.questions = state.questions.filter(q2 => q2.id !== id);
       } else if (action === "ask") {
         addChatMessage(TEAM, `[Question] ${q.text}`);
-        q.used = true;
+        const parsed = parseQuestion(q);
+        if (parsed.type === "photo") {
+          q.used = true; // Photos: just cross off the checklist item, no map effect.
+        } else if (parsed.type === "thermometer") {
+          // Thermometer has its own Begin-button flow on the seeker board; asking it
+          // from the bank is just a prompt to use that control.
+          addSystemMessage(`Use the "Begin Thermometer" control on the seeker board to run this one.`);
+        } else if (parsed.type === "manual") {
+          addSystemMessage(`"${q.text}" needs a manual answer — no automatic geometry for this one.`);
+          q.used = true;
+        } else {
+          state.pendingComputation = q.id; // hider board will pick this up and compute
+        }
       }
       saveState(state);
       renderAll();
@@ -688,6 +1315,15 @@ function wireUpControls() {
         seekerGpsToggle.classList.remove("active-gps");
         addSystemMessage("Seeker turned OFF live GPS sharing.");
       }
+    });
+  }
+
+  // Seeker: begin a Thermometer leg
+  const thermoBtn = document.getElementById("thermometer-begin-btn");
+  if (thermoBtn) {
+    thermoBtn.addEventListener("click", () => {
+      const dist = parseFloat(document.getElementById("thermometer-distance").value);
+      beginThermometer(dist);
     });
   }
 

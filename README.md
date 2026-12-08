@@ -2,8 +2,6 @@
 
 A static, no-build website for running a Jet Lag–style hide and seek game, hostable directly on GitHub Pages.
 
-## Link: https://jacobkoewler.github.io/jetlag-the-game/
-
 ## Files
 - `index.html` — landing page to pick Hider or Seeker board
 - `hider.html` / `seeker.html` — the two team boards (identical layout, different color/role)
@@ -68,6 +66,51 @@ they're on the same browser (different tabs).
 ## Files (updated)
 - `firebase-config.js` — your Firebase project keys; enables cross-device sync once filled in.
 
+## Question-elimination engine
+The question bank now ships pre-loaded with your real Jet Lag question set
+(Matching, Measuring, Thermometer, Radar, Tentacles, Photos). Clicking **Ask**
+on a question automatically computes and shades the area it rules out,
+**only on the seeker board** (the hider board never shows the shaded zone —
+by design, so hiders can't reverse-engineer their own hiding spot from it).
+
+How each category resolves:
+- **Radar** — circle around the hider's saved location; true keeps the
+  inside, false removes it.
+- **Thermometer** — fully automatic. The seeker clicks **Begin Thermometer**
+  on their board, picks 1/10, 1/2, or 2 miles, and their GPS start point is
+  logged. Once they've traveled that far, the hider board silently compares
+  distance-to-start vs. distance-to-end using the hider's private saved spot
+  and posts "warmer"/"colder" to chat, narrowing the zone with a bisector
+  line. No manual input from the hider required.
+- **Matching (POIs, Transit Line, Station Name Length)** — pulls live
+  OpenStreetMap data via the Overpass API (or the DC Metro overlay dataset
+  for transit questions), builds a Voronoi "nearest point" partition of the
+  play area, and keeps/removes the hider's cell depending on whether the
+  seeker's nearest point matches.
+- **Matching (1st/2nd/3rd Admin. Division)** — uses DC Open Data's real
+  Ward / ANC / Neighborhood Cluster polygons. If the hider's saved spot
+  falls outside DC (Maryland/Virginia), the question is flagged as
+  unresolvable automatically rather than silently guessing.
+- **Measuring** — same Voronoi-style "nearest reference" idea, but shades a
+  closer/further region instead of a single cell. State Border uses DC's
+  real boundary line; Body of Water and Coastline both use the
+  Potomac/Anacostia river geometry (per your instruction to treat them the
+  same).
+- **Tentacles** — same mechanism as Matching-POI, but restricted to POIs
+  within the stated radius of the seeker first.
+- **Photos** — no map effect; just posts to chat and gets crossed off the
+  list once asked, since these are judged by the actual photo sent in chat.
+- **"Nearest Street or Path"** — left as a manual judgment call (posts to
+  chat only). Street-network nearest-segment geometry is unreliable to
+  compute client-side, so use the existing hider distance-measure tool by
+  eye for this one.
+
+All of this needs a game boundary uploaded first (geometry is clipped to
+it), and most categories need the seeker to have GPS sharing turned on,
+since the comparisons are seeker-location vs. hider-location. If a
+question can't be auto-resolved (missing data, no boundary, etc.) it posts
+a clear reason to chat instead of failing silently.
+
 ## Next steps (send details whenever ready)
-- Your actual question bank content
 - Any Jet Lag-specific rules you want baked in (curses, vetoes, specific timer presets, etc.)
+- Let me know after a live test if any category's shading looks off, especially Measuring (grid-based approximation) or Matching/Tentacles near zone edges (Voronoi approximation) — these are documented approximations, not exact medial-axis geometry, and can be tuned.
