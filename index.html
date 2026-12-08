@@ -5,44 +5,60 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>Jet Lag: The Game — Board Select</title>
 <style>
+  @import url('https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Orbitron:wght@700;900&display=swap');
   body {
     margin: 0;
     height: 100vh;
     display: flex;
     align-items: center;
     justify-content: center;
-    background: #0f1419;
-    color: #e8edf2;
-    font-family: "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    background:
+      linear-gradient(rgba(0,255,255,0.035) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(0,255,255,0.035) 1px, transparent 1px),
+      #060a10;
+    background-size: 28px 28px, 28px 28px, auto;
+    color: #d6f6ff;
+    font-family: "Share Tech Mono", "Consolas", monospace;
   }
   .wrap { text-align: center; }
-  h1 { margin-bottom: 8px; }
-  p { color: #8a97a6; margin-bottom: 32px; }
+  h1 {
+    margin-bottom: 8px;
+    font-family: "Orbitron", "Share Tech Mono", monospace;
+    letter-spacing: 2px;
+    text-transform: uppercase;
+    text-shadow: 0 0 10px #00e5ff;
+  }
+  p { color: #5c7a8a; margin-bottom: 32px; }
   .choices { display: flex; gap: 24px; justify-content: center; }
   a.card {
     display: block;
     width: 220px;
     padding: 32px 20px;
-    border-radius: 14px;
+    border-radius: 4px;
     text-decoration: none;
-    font-size: 1.3rem;
+    font-family: "Orbitron", "Share Tech Mono", monospace;
+    font-size: 1.15rem;
     font-weight: 700;
-    color: #0f1419;
-    transition: transform 0.15s ease;
+    letter-spacing: 1px;
+    text-transform: uppercase;
+    background: #0b121c;
+    border: 1px solid currentColor;
+    transition: transform 0.15s ease, box-shadow 0.15s ease;
   }
   a.card:hover { transform: translateY(-4px); }
-  .hider { background: #2ecc71; }
-  .seeker { background: #e74c3c; }
-  .emoji { font-size: 2.5rem; display: block; margin-bottom: 10px; }
+  .hider { color: #00ffa3; box-shadow: 0 0 14px -4px #00ffa3; }
+  .seeker { color: #ff2e63; box-shadow: 0 0 14px -4px #ff2e63; }
+  .hider:hover { box-shadow: 0 0 22px -2px #00ffa3; }
+  .seeker:hover { box-shadow: 0 0 22px -2px #ff2e63; }
 </style>
 </head>
 <body>
   <div class="wrap">
-    <h1>🗺️ Jet Lag: The Game</h1>
+    <h1>Jet Lag: The Game</h1>
     <p>Choose your side to open the board.</p>
     <div class="choices">
-      <a class="card hider" href="hider.html"><span class="emoji">🙈</span>Hider Board</a>
-      <a class="card seeker" href="seeker.html"><span class="emoji">🔍</span>Seeker Board</a>
+      <a class="card hider" href="hider.html">Hider Board</a>
+      <a class="card seeker" href="seeker.html">Seeker Board</a>
     </div>
   </div>
 </body>
