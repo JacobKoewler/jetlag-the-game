@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Jet Lag: The Game — Board Select</title>
+<style>
+  body {
+    margin: 0;
+    height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: #0f1419;
+    color: #e8edf2;
+    font-family: "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  }
+  .wrap { text-align: center; }
+  h1 { margin-bottom: 8px; }
+  p { color: #8a97a6; margin-bottom: 32px; }
+  .choices { display: flex; gap: 24px; justify-content: center; }
+  a.card {
+    display: block;
+    width: 220px;
+    padding: 32px 20px;
+    border-radius: 14px;
+    text-decoration: none;
+    font-size: 1.3rem;
+    font-weight: 700;
+    color: #0f1419;
+    transition: transform 0.15s ease;
+  }
+  a.card:hover { transform: translateY(-4px); }
+  .hider { background: #2ecc71; }
+  .seeker { background: #e74c3c; }
+  .emoji { font-size: 2.5rem; display: block; margin-bottom: 10px; }
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>🗺️ Jet Lag: The Game</h1>
+    <p>Choose your side to open the board.</p>
+    <div class="choices">
+      <a class="card hider" href="hider.html"><span class="emoji">🙈</span>Hider Board</a>
+      <a class="card seeker" href="seeker.html"><span class="emoji">🔍</span>Seeker Board</a>
+    </div>
+  </div>
+</body>
+</html>
