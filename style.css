@@ -58,6 +58,26 @@ html, body {
   box-shadow: 0 0 14px -2px var(--accent);
 }
 
+.home-btn {
+  background: transparent;
+  color: var(--accent-cyan);
+  border: 1px solid var(--accent-cyan);
+  border-radius: 3px;
+  padding: 5px 12px;
+  font-family: "Share Tech Mono", monospace;
+  font-size: 0.8rem;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+  text-decoration: none;
+  cursor: pointer;
+  transition: box-shadow 0.15s ease, background 0.15s ease, color 0.15s ease;
+}
+.home-btn:hover {
+  background: var(--accent-cyan);
+  color: #0b121c;
+  box-shadow: 0 0 12px -2px var(--accent-cyan);
+}
+
 .topbar h1 {
   margin: 0;
   font-family: "Orbitron", "Share Tech Mono", monospace;
