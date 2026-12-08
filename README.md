@@ -2,6 +2,8 @@
 
 A static, no-build website for running a Jet Lag–style hide and seek game, hostable directly on GitHub Pages.
 
+## Link: https://jacobkoewler.github.io/jetlag-the-game/
+
 ## Files
 - `index.html` — landing page to pick Hider or Seeker board
 - `hider.html` / `seeker.html` — the two team boards (identical layout, different color/role)
