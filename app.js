@@ -1078,6 +1078,22 @@ function handleBoundaryFile(file) {
 }
 
 /* ---------------------------- QUESTION BANK ------------------------------- */
+// Which categories are collapsed is purely a local display preference (not
+// shared game state) — persisted per-browser so it survives reloads but
+// never syncs to the other team/device.
+const COLLAPSED_CATS_KEY = `jetlag_collapsed_categories_${TEAM}`;
+function loadCollapsedCats() {
+  try {
+    return new Set(JSON.parse(localStorage.getItem(COLLAPSED_CATS_KEY) || "[]"));
+  } catch (e) {
+    return new Set();
+  }
+}
+function saveCollapsedCats(set) {
+  localStorage.setItem(COLLAPSED_CATS_KEY, JSON.stringify([...set]));
+}
+let collapsedCategories = loadCollapsedCats();
+
 function renderQuestions() {
   const container = document.getElementById("question-bank");
   container.innerHTML = "";
@@ -1097,11 +1113,22 @@ function renderQuestions() {
   });
 
   Object.keys(categories).sort().forEach(cat => {
+    const isCollapsed = collapsedCategories.has(cat);
     const catDiv = document.createElement("div");
-    catDiv.className = "question-category";
-    catDiv.innerHTML = `<div class="question-category-title">${escapeHtml(cat)} <span>${categories[cat].length}</span></div>`;
+    catDiv.className = "question-category" + (isCollapsed ? " collapsed" : "");
+    const title = document.createElement("div");
+    title.className = "question-category-title";
+    title.innerHTML = `<span class="cat-toggle-arrow">${isCollapsed ? "&#9656;" : "&#9662;"}</span> ${escapeHtml(cat)} <span>${categories[cat].length}</span>`;
+    title.addEventListener("click", () => {
+      if (collapsedCategories.has(cat)) collapsedCategories.delete(cat);
+      else collapsedCategories.add(cat);
+      saveCollapsedCats(collapsedCategories);
+      renderQuestions();
+    });
+    catDiv.appendChild(title);
     const list = document.createElement("div");
     list.className = "question-list";
+    if (isCollapsed) list.style.display = "none";
 
     categories[cat].forEach(q => {
       const item = document.createElement("div");

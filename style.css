@@ -290,8 +290,23 @@ input[type="text"]:focus, textarea:focus, select:focus, input[type="number"]:foc
   color: var(--accent-cyan);
   cursor: pointer;
   display: flex;
-  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  justify-content: flex-start;
+  user-select: none;
+  transition: background 0.15s ease;
 }
+.question-category-title:hover { background: #142230; }
+.question-category-title span:last-child { margin-left: auto; }
+
+.cat-toggle-arrow {
+  display: inline-block;
+  color: var(--accent);
+  font-size: 0.7rem;
+  width: 10px;
+}
+
+.question-category.collapsed { opacity: 0.85; }
 
 .question-list { padding: 6px; display: flex; flex-direction: column; gap: 6px; }
 
