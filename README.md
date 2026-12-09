@@ -16,6 +16,8 @@ A static, no-build website for running a Jet Lag–style hide and seek game, hos
 
 Note: the boards no longer link to each other (by design) — share the two board URLs separately with hiders and seekers.
 
+**Seeker board — testing location (not real GPS):** under "My Live Location," check "Set my location by clicking the map" to drop your shared location anywhere on the map with a click — no GPS/phone required. This writes to the same shared `seekerLocation` used by real GPS sharing, so Radar, Measuring, Matching, Tentacles, and Thermometer all work normally for testing even when you aren't physically in the game area. Turning on real GPS sharing (the button) automatically overrides/disables pin mode, and vice versa — only one location source is active at a time.
+
 ## Hosting on GitHub Pages
 1. Create a repo, add these files to the root (or a `/docs` folder).
 2. Repo Settings → Pages → set source to the branch/folder containing these files.

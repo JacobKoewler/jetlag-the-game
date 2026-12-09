@@ -309,6 +309,28 @@ function stopSeekerGPS() {
   renderSeekerLocation();
 }
 
+// Manual "pin" mode — lets the seeker set their shared location by clicking
+// the map instead of using real GPS. Useful for testing the game (Radar,
+// Thermometer, Matching, etc.) from anywhere, not just on-site in DC. Writes
+// to the same shared state.seekerLocation field as real GPS, so both boards
+// treat it identically; it just isn't continuously updated by watchPosition.
+function setSeekerLocationManual(lat, lng) {
+  // A manual pin and a live GPS watch are mutually exclusive — stop any
+  // active watch so it doesn't immediately overwrite the pinned spot.
+  if (seekerWatchId !== null) {
+    navigator.geolocation.clearWatch(seekerWatchId);
+    seekerWatchId = null;
+    const gpsToggle = document.getElementById("seeker-location-gps-toggle");
+    if (gpsToggle) {
+      gpsToggle.textContent = "Share My GPS";
+      gpsToggle.classList.remove("active-gps");
+    }
+  }
+  state.seekerLocation = { lat, lng, updatedAt: Date.now() };
+  saveState(state);
+  renderSeekerLocation();
+}
+
 /* ============================================================================
    QUESTION ELIMINATION ENGINE
    ----------------------------------------------------------------------------
@@ -950,6 +972,16 @@ document.addEventListener("DOMContentLoaded", () => {
             .openOn(map);
         }
         measureMode.checked = false;
+      }
+    });
+  }
+
+  if (TEAM === "seeker") {
+    map.on("click", (e) => {
+      const pinMode = document.getElementById("seeker-location-pin-mode");
+      if (pinMode?.checked) {
+        setSeekerLocationManual(e.latlng.lat, e.latlng.lng);
+        addSystemMessage(`Seeker set their location by clicking the map (testing mode).`);
       }
     });
   }
