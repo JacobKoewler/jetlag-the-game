@@ -1061,14 +1061,46 @@ function drawBoundary(geojson) {
   }
 }
 
+// Turf's intersect/difference/circle math requires a SINGLE Polygon or
+// MultiPolygon feature. Uploaded boundary files are commonly a
+// FeatureCollection (sometimes with multiple polygons, or with non-polygon
+// features mixed in), which breaks every elimination computation with
+// "Input geometry is not a valid Polygon or MultiPolygon". This normalizes
+// whatever shape was uploaded into one clean Polygon/MultiPolygon feature.
+function normalizeBoundary(json) {
+  let polys = [];
+  const collect = (geom) => {
+    if (!geom) return;
+    if (geom.type === "Polygon" || geom.type === "MultiPolygon") polys.push(turf.feature(geom));
+  };
+  if (json.type === "FeatureCollection") {
+    (json.features || []).forEach(f => collect(f.geometry));
+  } else if (json.type === "Feature") {
+    collect(json.geometry);
+  } else if (json.type === "GeometryCollection") {
+    (json.geometries || []).forEach(collect);
+  } else {
+    collect(json); // bare geometry object
+  }
+  if (!polys.length) throw new Error("No Polygon/MultiPolygon found in that file.");
+  let merged = polys[0];
+  for (let i = 1; i < polys.length; i++) {
+    try { merged = turf.union(merged, polys[i]); } catch (e) { /* skip bad geometry */ }
+  }
+  return merged;
+}
+
 function handleBoundaryFile(file) {
   const reader = new FileReader();
   reader.onload = () => {
     try {
       const json = JSON.parse(reader.result);
-      state.boundary = json;
+      const normalized = normalizeBoundary(json);
+      state.boundary = normalized;
+      state.remainingZone = null;
+      state.eliminatedGeojson = null;
       saveState(state);
-      drawBoundary(json);
+      drawBoundary(normalized);
       addSystemMessage(`${TEAM} loaded a new map boundary file.`);
     } catch (e) {
       alert("Invalid JSON/GeoJSON file: " + e.message);
