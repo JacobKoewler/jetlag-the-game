@@ -151,6 +151,7 @@ function initFirebaseIfConfigured() {
         state = defaultState();
         fbRef.set(state);
       }
+      ensureBoundaryNormalized();
       renderAll();
     });
   } catch (e) {
@@ -943,6 +944,7 @@ document.addEventListener("DOMContentLoaded", () => {
   );
 
   initMap();
+  ensureBoundaryNormalized();
   renderAll();
   wireUpControls();
   startTimerLoop();
@@ -995,6 +997,7 @@ document.addEventListener("DOMContentLoaded", () => {
     channel.onmessage = (ev) => {
       if (!useFirebase && ev.data && ev.data.type === "state-update") {
         state = loadState();
+        ensureBoundaryNormalized();
         renderAll();
       }
     };
@@ -1005,6 +1008,7 @@ document.addEventListener("DOMContentLoaded", () => {
   window.addEventListener("storage", (e) => {
     if (!useFirebase && e.key === STORAGE_KEY) {
       state = loadState();
+      ensureBoundaryNormalized();
       renderAll();
     }
   });
@@ -1088,6 +1092,37 @@ function normalizeBoundary(json) {
     try { merged = turf.union(merged, polys[i]); } catch (e) { /* skip bad geometry */ }
   }
   return merged;
+}
+
+// Checks whether a stored boundary is already a clean Polygon/MultiPolygon
+// Feature (what normalizeBoundary() produces) vs. something else (e.g. a
+// raw FeatureCollection saved before the normalization fix existed).
+function isValidPolyFeature(geom) {
+  try {
+    if (!geom) return false;
+    const t = geom.type === "Feature" ? geom.geometry?.type : geom.type;
+    return t === "Polygon" || t === "MultiPolygon";
+  } catch (e) {
+    return false;
+  }
+}
+
+// Self-heals any OLD boundary already sitting in localStorage/Firebase from
+// before the normalization fix (re-uploading app.js does NOT retroactively
+// fix data already saved to storage — this does it automatically on load,
+// with no need to re-upload the boundary file).
+function ensureBoundaryNormalized() {
+  if (!state.boundary || isValidPolyFeature(state.boundary)) return;
+  try {
+    const fixed = normalizeBoundary(state.boundary);
+    state.boundary = fixed;
+    state.remainingZone = null;
+    state.eliminatedGeojson = null;
+    saveState(state);
+    console.info("Auto-fixed a stored boundary that wasn't a Polygon/MultiPolygon.");
+  } catch (e) {
+    console.warn("Could not auto-normalize stored boundary", e);
+  }
 }
 
 function handleBoundaryFile(file) {
