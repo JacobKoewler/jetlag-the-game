@@ -496,7 +496,10 @@ async function fetchRiverLine() {
 /* ---------------------- Voronoi partition (Matching/Tentacles) ------------- */
 function voronoiCells(points, clipPolygon) {
   // points: array of [lng,lat]; returns array of {feature: turf polygon, index}
-  const bbox = turf.bbox(clipPolygon);
+  // clipPolygon must be a valid Polygon/MultiPolygon — validate once up front
+  // rather than letting a bad shape silently break every cell's intersect().
+  const validClip = asValidPoly(clipPolygon, "voronoi clip region");
+  const bbox = turf.bbox(validClip);
   const delaunay = d3.Delaunay.from(points);
   const voronoi = delaunay.voronoi([bbox[0], bbox[1], bbox[2], bbox[3]]);
   const cells = [];
@@ -505,7 +508,7 @@ function voronoiCells(points, clipPolygon) {
     if (!cellPoly) continue;
     try {
       const turfCell = turf.polygon([cellPoly]);
-      const clipped = turf.intersect(turfCell, clipPolygon);
+      const clipped = turf.intersect(turfCell, validClip);
       if (clipped) cells.push({ index: i, feature: clipped });
     } catch (e) { /* skip degenerate cells */ }
   }
@@ -542,6 +545,7 @@ function distanceFieldToLine(lngLat, lineFeatureOrCollection) {
 }
 
 function computeMeasuringMask(remainingPolygon, referencePointsOrLine, seekerDist, keepCloser, isLine) {
+  remainingPolygon = asValidPoly(remainingPolygon, "measuring mask base zone");
   const grid = turf.pointGrid(turf.bbox(remainingPolygon), 0.12, { units: "miles", mask: remainingPolygon });
   const matching = grid.features.filter(pt => {
     const d = isLine
@@ -572,6 +576,7 @@ function computeMeasuringMask(remainingPolygon, referencePointsOrLine, seekerDis
 
 /* ------------------------------ Thermometer bisector ------------------------ */
 function bisectByTwoPoints(polygon, p1LngLat, p2LngLat, keepCloserToP2) {
+  polygon = asValidPoly(polygon, "thermometer base zone");
   const p1 = turf.point(p1LngLat), p2 = turf.point(p2LngLat);
   const mid = turf.midpoint(p1, p2);
   const bearing = turf.bearing(p1, p2);
@@ -661,9 +666,21 @@ async function runEliminationComputeInner(question) {
   }
   const seekerLoc = state.seekerLocation;
   const parsed = parseQuestion(question);
-  const baseZone = state.remainingZone || state.boundary;
+  let baseZone = state.remainingZone || state.boundary;
   if (!baseZone) {
     addSystemMessage("Upload a game boundary before asking geometry-based questions.");
+    state.pendingComputation = null;
+    saveState(state);
+    return;
+  }
+  // Defensive re-validation right before use (not just at load/upload time) —
+  // this is what actually fixes "Input geometry is not a valid Polygon or
+  // MultiPolygon" showing up on every question type, since every branch
+  // below funnels into turf.intersect/turf.difference against baseZone.
+  try {
+    baseZone = asValidPoly(baseZone, "play boundary / remaining zone");
+  } catch (e) {
+    addSystemMessage(`Couldn't auto-resolve "${question.text}": ${e.message} Try re-uploading your boundary file.`);
     state.pendingComputation = null;
     saveState(state);
     return;
@@ -674,7 +691,7 @@ async function runEliminationComputeInner(question) {
       if (!seekerLoc) throw new Error("Seeker must share GPS first.");
       const dist = haversineMiles(hiderLoc.lat, hiderLoc.lng, seekerLoc.lat, seekerLoc.lng);
       const within = dist <= parsed.distanceMi;
-      const circle = turf.circle([seekerLoc.lng, seekerLoc.lat], parsed.distanceMi, { units: "miles" });
+      const circle = asValidPoly(turf.circle([seekerLoc.lng, seekerLoc.lat], parsed.distanceMi, { units: "miles" }), "radar circle");
       const result = within ? turf.intersect(baseZone, circle) : turf.difference(baseZone, circle);
       finalizeComputation(question, result, `Radar (${parsed.distanceMi}mi): ${within ? "YES, within range" : "NO, outside range"}.`);
 
@@ -685,11 +702,12 @@ async function runEliminationComputeInner(question) {
       let candidatePts = pois.features.map(f => f.geometry.coordinates);
       let clipPoly = baseZone;
       if (parsed.type === "tentacles") {
-        const circle = turf.circle([seekerLoc.lng, seekerLoc.lat], parsed.radiusMi, { units: "miles" });
+        const circle = asValidPoly(turf.circle([seekerLoc.lng, seekerLoc.lat], parsed.radiusMi, { units: "miles" }), "tentacles radius circle");
         candidatePts = candidatePts.filter(p => turf.booleanPointInPolygon(turf.point(p), circle));
         if (!candidatePts.length) throw new Error("No qualifying POIs within that radius of the seeker.");
         clipPoly = turf.intersect(baseZone, circle) || baseZone;
       }
+      clipPoly = asValidPoly(clipPoly, "matching/tentacles clip region");
       const cells = voronoiCells(candidatePts, clipPoly);
       const hiderIdx = nearestIndex(candidatePts, [hiderLoc.lng, hiderLoc.lat]);
       const chosenCell = cells.find(c => c.index === hiderIdx);
@@ -701,7 +719,7 @@ async function runEliminationComputeInner(question) {
         const seekerIdx = nearestIndex(candidatePts, [seekerLoc.lng, seekerLoc.lat]);
         const same = seekerIdx === hiderIdx;
         result = same && chosenCell ? chosenCell.feature
-          : (chosenCell ? turf.difference(baseZone, chosenCell.feature) : baseZone);
+          : (chosenCell ? turf.difference(baseZone, asValidPoly(chosenCell.feature, "nearest-POI voronoi cell")) : baseZone);
         msg = `Matching (nearest ${parsed.subject}): ${same ? "YES, same" : "NO, different"}.`;
       }
       finalizeComputation(question, result, msg);
@@ -710,17 +728,18 @@ async function runEliminationComputeInner(question) {
       const geo = await fetchAdminDivision(parsed.subject);
       if (!geo) throw new Error(`No admin-division data for "${parsed.subject}".`);
       const nameFn = ADMIN_DIVISION_NAME_FIELD[parsed.subject];
-      const hiderFeature = geo.features.find(f => turf.booleanPointInPolygon(turf.point([hiderLoc.lng, hiderLoc.lat]), f));
-      if (!hiderFeature) throw new Error("Hider's saved location falls outside both the DC dataset and the Rosslyn/Pentagon City/Crystal City fallback regions.");
+      const hiderFeatureRaw = geo.features.find(f => turf.booleanPointInPolygon(turf.point([hiderLoc.lng, hiderLoc.lat]), f));
+      if (!hiderFeatureRaw) throw new Error("Hider's saved location falls outside both the DC dataset and the Rosslyn/Pentagon City/Crystal City fallback regions.");
+      const hiderFeature = asValidPoly(hiderFeatureRaw, `${parsed.subject} polygon (hider's)`);
       let result, msg;
       if (seekerLoc) {
         const seekerFeature = geo.features.find(f => turf.booleanPointInPolygon(turf.point([seekerLoc.lng, seekerLoc.lat]), f));
-        const same = seekerFeature && nameFn(seekerFeature) === nameFn(hiderFeature);
+        const same = seekerFeature && nameFn(seekerFeature) === nameFn(hiderFeatureRaw);
         result = same ? turf.intersect(baseZone, hiderFeature) : turf.difference(baseZone, hiderFeature);
-        msg = `Matching (${parsed.subject}): ${same ? "YES, same" : "NO, different"} (hider's is "${nameFn(hiderFeature)}").`;
+        msg = `Matching (${parsed.subject}): ${same ? "YES, same" : "NO, different"} (hider's is "${nameFn(hiderFeatureRaw)}").`;
       } else {
         result = turf.intersect(baseZone, hiderFeature);
-        msg = `Matching (${parsed.subject}): hider's division is "${nameFn(hiderFeature)}" (seeker location unknown — can't compare, showing hider's division only).`;
+        msg = `Matching (${parsed.subject}): hider's division is "${nameFn(hiderFeatureRaw)}" (seeker location unknown — can't compare, showing hider's division only).`;
       }
       finalizeComputation(question, result || baseZone, msg);
 
@@ -746,10 +765,10 @@ async function runEliminationComputeInner(question) {
       const groupCells = cells.filter(c => groupFeatures.includes(stations[c.index]));
       let groupUnion = groupCells[0]?.feature;
       for (let i = 1; i < groupCells.length; i++) {
-        try { groupUnion = turf.union(groupUnion, groupCells[i].feature); } catch (e) {}
+        try { groupUnion = turf.union(asValidPoly(groupUnion, "station-group voronoi union"), asValidPoly(groupCells[i].feature, "station voronoi cell")); } catch (e) {}
       }
-      const result = same ? (groupUnion ? turf.intersect(baseZone, groupUnion) : baseZone)
-        : (groupUnion ? turf.difference(baseZone, groupUnion) : baseZone);
+      const result = same ? (groupUnion ? turf.intersect(baseZone, asValidPoly(groupUnion, "station-group union")) : baseZone)
+        : (groupUnion ? turf.difference(baseZone, asValidPoly(groupUnion, "station-group union")) : baseZone);
       finalizeComputation(question, result, `Matching (${parsed.subject}): ${same ? "YES, same" : "NO, different"}.`);
 
     } else if (parsed.type === "measuring-poi" || parsed.type === "measuring-line") {
@@ -788,7 +807,7 @@ async function runEliminationComputeInner(question) {
 function finalizeComputation(question, newRemaining, chatMsg) {
   if (newRemaining) {
     state.remainingZone = newRemaining;
-    try { state.eliminatedGeojson = turf.difference(state.boundary, newRemaining); } catch (e) { state.eliminatedGeojson = null; }
+    try { state.eliminatedGeojson = turf.difference(asValidPoly(state.boundary, "boundary"), asValidPoly(newRemaining, "computed remaining zone")); } catch (e) { state.eliminatedGeojson = null; }
   }
   state.pendingComputation = null;
   const q = state.questions.find(qq => qq.id === question.id);
@@ -877,9 +896,10 @@ function maybeResolveThermometer() {
       warmer // keep the half closer to the END point if warmer
     );
     state.remainingZone = result;
-    state.eliminatedGeojson = turf.difference(state.boundary, result);
+    state.eliminatedGeojson = turf.difference(asValidPoly(state.boundary, "boundary"), result);
   } catch (e) {
     console.warn("Thermometer bisect failed", e);
+    addSystemMessage(`Thermometer answer computed (${warmer ? "WARMER" : "COLDER"}), but the map shading couldn't update: ${e.message}`);
   }
   state.thermometer = { active: false, awaitingAnswer: false, distanceMi: null, startLoc: null, endLoc: null };
   addChatMessage("system", `[Answer] Thermometer: Hider says ${warmer ? "WARMER" : "COLDER"}.`);
@@ -1107,22 +1127,63 @@ function isValidPolyFeature(geom) {
   }
 }
 
+// Defensive, idempotent "make this a valid Polygon/MultiPolygon Feature or
+// throw a CLEAR error" helper. Used right before every turf.intersect /
+// turf.difference / turf.union call in the elimination engine below, not
+// just on boundary upload — because ANY geometry feeding those calls
+// (DC Open Data admin polygons, Voronoi cells, fallback regions, the
+// play boundary itself) can independently come in malformed, and a single
+// bad one breaks every question type that shares this code path. If a
+// geometry truly can't be salvaged, the thrown message names WHICH input
+// and WHAT type it actually was, instead of turf's generic error.
+function asValidPoly(geom, label) {
+  if (isValidPolyFeature(geom)) return geom.type === "Feature" ? geom : turf.feature(geom);
+  try {
+    return normalizeBoundary(geom);
+  } catch (e) {
+    const actualType = geom?.type || typeof geom;
+    throw new Error(`"${label}" is not usable geometry (got ${actualType}). ${e.message}`);
+  }
+}
+
 // Self-heals any OLD boundary already sitting in localStorage/Firebase from
 // before the normalization fix (re-uploading app.js does NOT retroactively
 // fix data already saved to storage — this does it automatically on load,
 // with no need to re-upload the boundary file).
 function ensureBoundaryNormalized() {
-  if (!state.boundary || isValidPolyFeature(state.boundary)) return;
-  try {
-    const fixed = normalizeBoundary(state.boundary);
-    state.boundary = fixed;
+  let changed = false;
+
+  if (state.boundary && !isValidPolyFeature(state.boundary)) {
+    try {
+      state.boundary = normalizeBoundary(state.boundary);
+      console.info("Auto-fixed a stored boundary that wasn't a Polygon/MultiPolygon.");
+    } catch (e) {
+      console.warn("Could not auto-normalize stored boundary", e);
+      state.boundary = null;
+    }
     state.remainingZone = null;
     state.eliminatedGeojson = null;
-    saveState(state);
-    console.info("Auto-fixed a stored boundary that wasn't a Polygon/MultiPolygon.");
-  } catch (e) {
-    console.warn("Could not auto-normalize stored boundary", e);
+    changed = true;
   }
+
+  // IMPORTANT: remainingZone is a SEPARATE stored geometry (the running
+  // "narrowed down" result of every answered question so far) that can
+  // independently end up malformed — e.g. from a turf.intersect/union call
+  // that produced a bad shape, or from state saved before this self-heal
+  // existed. Every computation reads `state.remainingZone || state.boundary`
+  // as its starting shape, so ONE bad remainingZone silently breaks EVERY
+  // subsequent question (matching the "everything fails" symptom) — it's
+  // not enough to only validate the boundary itself. Resetting it back to
+  // the (now-valid) boundary is safe: worst case you lose the narrowing
+  // from already-answered questions and need to re-ask them.
+  if (state.remainingZone && !isValidPolyFeature(state.remainingZone)) {
+    console.warn("Stored remainingZone wasn't a valid Polygon/MultiPolygon — resetting to the full boundary.");
+    state.remainingZone = null;
+    state.eliminatedGeojson = null;
+    changed = true;
+  }
+
+  if (changed) saveState(state);
 }
 
 function handleBoundaryFile(file) {
