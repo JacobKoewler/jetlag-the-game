@@ -127,7 +127,15 @@ function defaultState() {
     // only ever RENDERED on the seeker board, per design (hider board never shows it).
     remainingZone: null,
     eliminatedGeojson: null,
-    thermometer: { active: false, awaitingAnswer: false, distanceMi: null, startLoc: null, endLoc: null },
+    // Thermometer now only needs a manually-marked start point (no auto
+    // GPS-distance tracking) — see "Mark Start Point" button on seeker board.
+    thermometer: { startLoc: null },
+    // The ONE question currently awaiting the hider's manual answer (per
+    // user spec: seekers can only ask one question at a time). Holds
+    // whatever pre-computed geometry snapshot is needed so the hider's
+    // button click can resolve instantly without re-fetching anything.
+    // { id, questionId, text, type, askedAt, ...type-specific fields }
+    pendingQuestion: null,
     updatedAt: Date.now()
   };
 }
