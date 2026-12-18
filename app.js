@@ -367,7 +367,17 @@ function setSeekerLocationManual(lat, lng) {
      automatic geometry and is intentionally left manual (posts to chat only).
    ========================================================================= */
 
-const OVERPASS_URL = "https://overpass-api.de/api/interpreter";
+// The public overpass-api.de endpoint frequently returns 502/504 under load.
+// We try a short list of known public mirrors in order, with retries, before
+// giving up — this fixes transient "Fetch failed (502)" errors without
+// needing any API key or paid service.
+const OVERPASS_URLS = [
+  "https://overpass-api.de/api/interpreter",
+  "https://overpass.kumi.systems/api/interpreter",
+  "https://overpass.openstreetmap.ru/api/interpreter",
+  "https://overpass.private.coffee/api/interpreter"
+];
+const OVERPASS_URL = OVERPASS_URLS[0]; // kept for any other reference points
 const NOMINATIM_URL = "https://nominatim.openstreetmap.org/search";
 
 // subject (as it appears in the CSV, lowercased) -> Overpass tag filter
@@ -429,6 +439,35 @@ async function fetchJSON(url) {
   return res.json();
 }
 
+// Runs an Overpass query against several public mirrors in turn, retrying on
+// 502/504/429 (the common "server overloaded" responses) with a short delay,
+// before finally giving up. Fixes the intermittent "Fetch failed (502)"
+// errors from the single default overpass-api.de endpoint.
+async function fetchOverpass(query) {
+  const encoded = encodeURIComponent(query);
+  let lastErr = null;
+  for (const base of OVERPASS_URLS) {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const res = await fetch(`${base}?data=${encoded}`);
+        if (res.ok) return res.json();
+        // Retryable server-busy codes: try again, then move to next mirror.
+        if ([502, 503, 504, 429].includes(res.status)) {
+          lastErr = new Error(`Fetch failed (${res.status}): ${base}`);
+          await new Promise(r => setTimeout(r, 800 * (attempt + 1)));
+          continue;
+        }
+        throw new Error(`Fetch failed (${res.status}): ${base}`);
+      } catch (e) {
+        lastErr = e;
+        await new Promise(r => setTimeout(r, 500));
+      }
+    }
+  }
+  throw new Error(`Overpass is unavailable right now (tried ${OVERPASS_URLS.length} servers). ` +
+    `Last error: ${lastErr ? lastErr.message : "unknown"}. Please try the question again in a moment.`);
+}
+
 function overpassBBoxFromBoundary() {
   if (!state.boundary) return null;
   const bbox = turf.bbox(state.boundary); // [minX,minY,maxX,maxY]
@@ -442,7 +481,7 @@ async function fetchPOIs(subject) {
   const bbox = overpassBBoxFromBoundary();
   if (!tag || !bbox) return null;
   const query = `[out:json][timeout:25];(node${tag}(${bbox});way${tag}(${bbox});relation${tag}(${bbox}););out center;`;
-  const data = await fetchJSON(`${OVERPASS_URL}?data=${encodeURIComponent(query)}`);
+  const data = await fetchOverpass(query);
   const points = (data.elements || []).map(el => {
     const lat = el.lat ?? el.center?.lat;
     const lon = el.lon ?? el.center?.lon;
@@ -484,7 +523,7 @@ async function fetchRiverLine() {
   const bbox = overpassBBoxFromBoundary();
   if (!bbox) return null;
   const query = `[out:json][timeout:25];(way["waterway"="river"]["name"~"Potomac|Anacostia"](${bbox}););out geom;`;
-  const data = await fetchJSON(`${OVERPASS_URL}?data=${encodeURIComponent(query)}`);
+  const data = await fetchOverpass(query);
   const lines = (data.elements || [])
     .filter(el => el.geometry)
     .map(el => turf.lineString(el.geometry.map(pt => [pt.lon, pt.lat])));
