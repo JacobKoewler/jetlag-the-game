@@ -5,100 +5,39 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>Jet Lag: Hider Board</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
-<link rel="stylesheet" href="style_v2.css" />
+<style>
+:root{color-scheme:dark;--bg:#08111f;--panel:#101d30;--panel2:#14243a;--line:#263b56;--text:#e8f0fa;--muted:#9db0c8;--accent:#39a7ff;--accent2:#147bd1;--danger:#e45c67;--green:#39c98a;--shadow:0 12px 32px #0005}*{box-sizing:border-box}html,body{margin:0;min-height:100%;background:var(--bg);color:var(--text);font:15px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif}body{padding:0 18px 18px}.topbar{display:flex;align-items:center;justify-content:space-between;gap:16px;max-width:1600px;margin:0 auto;padding:16px 2px}.topbar h1{font-size:1.35rem;letter-spacing:.02em;margin:0;font-weight:700}.team-badge{display:inline-block;margin-left:8px;padding:3px 9px;border:1px solid #2d6c9e;border-radius:999px;background:#103252;color:#81c7ff;font-size:.7rem;text-transform:uppercase;vertical-align:middle;letter-spacing:.1em}.home-btn{color:#9bd5ff;text-decoration:none;border:1px solid var(--line);border-radius:8px;padding:7px 11px}.home-btn:hover{background:#172b43}.layout{max-width:1600px;margin:0 auto;display:grid;grid-template-columns:minmax(220px,270px) minmax(400px,1fr) minmax(270px,340px);gap:14px;min-height:calc(100vh - 82px)}.panel{min-width:0;min-height:0;display:flex;flex-direction:column;background:var(--panel);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow);overflow:hidden}.panel-header{min-height:48px;padding:11px 13px;display:flex;align-items:center;justify-content:space-between;gap:10px;background:var(--panel2);border-bottom:1px solid var(--line);font-weight:650}.panel-header>span{min-width:0}.panel-body{padding:12px;overflow:auto;flex:1}.panel-left .panel-body{min-height:180px}.panel-middle{overflow:visible}.panel-middle>.panel-header{flex-wrap:wrap}.panel-right{min-height:520px}#map{width:100%;height:clamp(320px,55vh,680px);background:#17283c;border-bottom:1px solid var(--line);z-index:1}.small-btn-row{display:flex;align-items:center;flex-wrap:wrap;gap:8px}.hider-location-bar{padding:11px 13px;border-bottom:1px solid var(--line);background:#0d192a}.hider-location-bar-title{font-weight:650;margin-bottom:7px}.hider-location-bar-row{display:flex;align-items:center;flex-wrap:wrap;gap:9px}.hider-location-bar-row label{color:var(--muted)}button,input,select,textarea{font:inherit}button{cursor:pointer;color:var(--text);background:#1a2c43;border:1px solid #38516e;border-radius:7px;padding:7px 11px}button:hover{background:#243d5b}button.primary{background:var(--accent2);border-color:#238be0;color:white;font-weight:650}button.primary:hover{background:#218ee4}.btn-danger{padding:5px 8px;background:#482630;border-color:#77404a;color:#ffc4c9;font-size:.8rem}input[type=text],input[type=number],input[type=search],select,textarea{min-width:0;color:var(--text);background:#091422;border:1px solid #354b66;border-radius:7px;padding:8px 9px}input::placeholder,textarea::placeholder{color:#788ca5}input[type=checkbox]{accent-color:var(--accent);width:16px;height:16px;vertical-align:middle}input[type=file]{max-width:100%;color:var(--muted);font-size:.8rem}input[type=file]::file-selector-button{color:var(--text);background:#1a2c43;border:1px solid #38516e;border-radius:6px;padding:6px 9px;margin-right:8px;cursor:pointer}#chat-messages{display:flex;flex-direction:column;gap:8px;min-height:220px}.panel-footer{padding:12px;border-top:1px solid var(--line);background:#0d192a}.chat-input-row{display:flex;gap:7px}.chat-input-row input{flex:1}.panel-footer hr{border:0;border-top:1px solid var(--line);margin:12px 0}.status-dot{display:inline-block;width:8px;height:8px;margin-right:8px;border-radius:50%;background:var(--green);box-shadow:0 0 9px #39c98a77}.timer-display{font-variant-numeric:tabular-nums;font-size:2rem;font-weight:750;letter-spacing:.04em;color:#f0f6ff}.timer-help{color:var(--muted);font-size:.78rem;margin-top:3px}.leaflet-container{font:inherit;color:#17202b}.leaflet-control-zoom a{color:#222}@media(max-width:1050px){.layout{grid-template-columns:minmax(200px,260px) minmax(0,1fr)}.panel-right{grid-column:1/-1;min-height:360px}.panel-middle{grid-column:2;grid-row:1/3}.panel-left{grid-column:1;grid-row:1/3}#map{height:48vh}}@media(max-width:700px){body{padding:0 10px 12px}.topbar{padding:12px 2px}.topbar h1{font-size:1.12rem}.layout{display:flex;flex-direction:column;min-height:0}.panel-left{order:2}.panel-middle{order:1}.panel-right{order:3;min-height:400px}#map{height:55vh;min-height:300px}.panel-left .panel-body{max-height:280px}.hider-location-bar-row{align-items:flex-start}.chat-input-row input{width:1px}}
+</style>
 </head>
 <body>
-
 <div class="topbar">
   <h1>Jet Lag: The Game <span class="team-badge" id="team-badge">hider</span></h1>
-  <a href="index.html" class="home-btn">&larr; Home</a>
+  <a href="index_v2.html" class="home-btn">← Home</a>
 </div>
-
 <div class="layout">
-
-  <!-- LEFT: Question Bank -->
   <div class="panel panel-left">
-    <div class="panel-header">
-      <span>Question Bank <span style="font-weight:400;font-size:0.75rem;color:var(--muted);">(seeker's tool — view only)</span></span>
-    </div>
+    <div class="panel-header"><span>Question Bank <span style="font-weight:400;font-size:.75rem;color:var(--muted);">(seeker's tool — view only)</span></span></div>
     <div class="panel-body" id="question-bank"></div>
   </div>
-
-  <!-- MIDDLE: Map -->
   <div class="panel panel-middle">
-    <div class="panel-header">
-      <span>Game Map</span>
-      <div class="small-btn-row" style="gap:10px;">
-        <label style="font-size:0.8rem;display:flex;align-items:center;gap:4px;">
-          <input type="checkbox" id="metro-overlay-toggle" /> DC Metro
-        </label>
-        <input type="file" id="boundary-file" accept="application/json,.geojson" style="width:auto;" />
-      </div>
-    </div>
+    <div class="panel-header"><span>Game Map</span><div class="small-btn-row" style="gap:10px;"><label style="font-size:.8rem;display:flex;align-items:center;gap:4px;"><input type="checkbox" id="metro-overlay-toggle" /> DC Metro</label><input type="file" id="boundary-file" accept="application/json,.geojson" /></div></div>
     <div id="map"></div>
-
-    <!-- HIDER-ONLY: Saved location / distance tools -->
     <div class="hider-location-bar">
       <div class="hider-location-bar-title">My Location <span style="color:var(--muted);font-weight:400;">(private — never sent to seekers/chat)</span></div>
-      <div class="hider-location-bar-row">
-        <span id="hider-location-info" style="font-size:0.85rem;color:var(--muted);">No location saved yet.</span>
-        <button id="hider-location-gps-btn" class="primary">Use My GPS</button>
-        <label style="font-size:0.8rem;display:flex;align-items:center;gap:4px;">
-          <input type="checkbox" id="hider-location-pick-mode" /> Click map to set
-        </label>
-        <label style="font-size:0.8rem;display:flex;align-items:center;gap:4px;">
-          <input type="checkbox" id="hider-distance-measure-mode" /> Click map to measure distance
-        </label>
-        <form id="hider-location-manual-form" style="display:flex;gap:6px;">
-          <input type="number" step="any" id="hider-location-lat" placeholder="Lat" style="width:80px;" />
-          <input type="number" step="any" id="hider-location-lng" placeholder="Lng" style="width:80px;" />
-          <button type="submit">Set</button>
-        </form>
-      </div>
+      <div class="hider-location-bar-row"><span id="hider-location-info" style="font-size:.85rem;color:var(--muted);">No location saved yet.</span><button id="hider-location-gps-btn" class="primary">Use My GPS</button><label style="font-size:.8rem;display:flex;align-items:center;gap:4px;"><input type="checkbox" id="hider-location-pick-mode" /> Click map to set</label><label style="font-size:.8rem;display:flex;align-items:center;gap:4px;"><input type="checkbox" id="hider-distance-measure-mode" /> Click map to measure distance</label><form id="hider-location-manual-form" style="display:flex;gap:6px;"><input type="number" step="any" id="hider-location-lat" placeholder="Lat" style="width:80px;" /><input type="number" step="any" id="hider-location-lng" placeholder="Lng" style="width:80px;" /><button type="submit">Set</button></form></div>
     </div>
-
-    <!-- Shows the SEEKER's live location when they're sharing it (read-only here) -->
-    <div class="hider-location-bar">
-      <div class="hider-location-bar-title">Seeker's Live Location</div>
-      <div class="hider-location-bar-row">
-        <span id="seeker-location-info" style="font-size:0.85rem;color:var(--muted);">GPS sharing is off.</span>
-      </div>
-    </div>
-
-    <!-- HIDER-ONLY: Active question answer panel -->
-    <div class="hider-location-bar" id="active-question-panel" style="display:none;">
-      <div class="hider-location-bar-title">Active Question</div>
-      <div id="active-question-text" style="font-size:0.85rem;margin-bottom:8px;"></div>
-      <div id="active-question-controls" class="small-btn-row"></div>
-    </div>
+    <div class="hider-location-bar"><div class="hider-location-bar-title">Seeker's Live Location</div><div class="hider-location-bar-row"><span id="seeker-location-info" style="font-size:.85rem;color:var(--muted);">GPS sharing is off.</span></div></div>
+    <div class="hider-location-bar" id="active-question-panel" style="display:none;"><div class="hider-location-bar-title">Active Question</div><div id="active-question-text" style="font-size:.85rem;margin-bottom:8px;"></div><div id="active-question-controls" class="small-btn-row"></div></div>
   </div>
-
-  <!-- RIGHT: Chat + Timer -->
   <div class="panel panel-right">
-    <div class="panel-header">
-      <span><span class="status-dot"></span>Team Chat</span>
-      <button id="reset-game-btn" class="btn-danger" title="Clear chat, questions, timer, and map for everyone">Reset Board</button>
-    </div>
+    <div class="panel-header"><span><span class="status-dot"></span>Team Chat</span><button id="reset-game-btn" class="btn-danger" title="Clear chat, questions, timer, and map for everyone">Reset Board</button></div>
     <div class="panel-body" id="chat-messages"></div>
-    <div class="panel-footer">
-      <form id="chat-form" class="chat-input-row">
-        <input type="text" id="chat-input" placeholder="Message the seekers..." autocomplete="off" />
-        <button type="submit" class="primary">Send</button>
-      </form>
-      <hr style="border-color:var(--panel-border); margin:10px 0;" />
-      <div id="timer-label" style="font-size:0.8rem;color:var(--muted);margin-bottom:4px;">Response Window</div>
-      <div class="timer-display" id="timer-display">10:00</div>
-      <div class="timer-help">Starts automatically when a seeker asks a question. Resets to 10:00 when answered or expired.</div>
-    </div>
+    <div class="panel-footer"><form id="chat-form" class="chat-input-row"><input type="text" id="chat-input" placeholder="Message the seekers..." autocomplete="off" /><button type="submit" class="primary">Send</button></form><hr /><div id="timer-label" style="font-size:.8rem;color:var(--muted);margin-bottom:4px;">Response Window</div><div class="timer-display" id="timer-display">10:00</div><div class="timer-help">Starts automatically when a seeker asks a question. Resets to 10:00 when answered or expired.</div></div>
   </div>
-
 </div>
-
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-<!-- Turf.js (polygon math) + d3-delaunay (Voronoi) power the question elimination engine -->
 <script src="https://unpkg.com/@turf/turf@6/turf.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/d3-delaunay@6/dist/d3-delaunay.min.js"></script>
-<!-- Firebase (for cross-device sync — fill in firebase-config.js). Safe to leave even if unconfigured. -->
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-database-compat.js"></script>
 <script src="firebase-config.js"></script>
