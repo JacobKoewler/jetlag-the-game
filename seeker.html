@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>Jet Lag: Seeker Board</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
-<link rel="stylesheet" href="style.css" />
+<link rel="stylesheet" href="style_v2.css" />
 </head>
 <body>
 
@@ -96,15 +96,7 @@
       <hr style="border-color:var(--panel-border); margin:10px 0;" />
       <div id="timer-label" style="font-size:0.8rem;color:var(--muted);margin-bottom:4px;">Response Window</div>
       <div class="timer-display" id="timer-display">10:00</div>
-      <div class="small-btn-row">
-        <input type="number" id="timer-minutes" placeholder="Min" value="10" min="0.5" step="0.5" style="width:70px;" />
-        <input type="text" id="timer-label-input" placeholder="Timer label" style="flex:1;" />
-      </div>
-      <div class="small-btn-row">
-        <button id="timer-start-btn" class="primary">Start</button>
-        <button id="timer-stop-btn">Pause</button>
-        <button id="timer-reset-btn">Reset</button>
-      </div>
+      <div class="timer-help">Starts automatically when a seeker asks a question. Resets to 10:00 when answered or expired.</div>
     </div>
   </div>
 
@@ -119,6 +111,6 @@
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-database-compat.js"></script>
 <script src="firebase-config.js"></script>
 <script>window.TEAM = "seeker";</script>
-<script src="app.js"></script>
+<script src="app_v2.js"></script>
 </body>
 </html>

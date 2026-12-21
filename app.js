@@ -343,11 +343,9 @@ function setSeekerLocationManual(lat, lng) {
 /* ============================================================================
    QUESTION ELIMINATION ENGINE
    ----------------------------------------------------------------------------
-   Figures out what kind of Jet Lag question was asked, fetches whatever real
-   geodata it needs (POIs via Overpass, DC Wards/ANC/Clusters, rivers, the
-   DC/MD/VA boundary), and narrows `state.remainingZone` down automatically
-   using the HIDER's private saved location + the SEEKER's shared live GPS —
-   no manual answering needed except Thermometer's travel step.
+   Parses each question and, after the hiders submit a truthful answer,
+   computes the corresponding map area using shared seeker location and public
+   geodata. The hider's private saved location is never used by this engine.
 
    IMPORTANT ASYMMETRY (by design, per user spec):
    - The math needs the hider's PRIVATE location, which only ever lives in
@@ -690,178 +688,294 @@ function fractionToNumber(str) {
 }
 
 /* ----------------------------- Compute + apply ------------------------------ */
-// Runs ONLY on the hider board (needs the private location). Triggered when
-// this board notices state.pendingComputation pointing at a question it
-// hasn't resolved yet.
-let isComputing = false;
-async function runEliminationCompute(question) {
-  if (isComputing) return; // guard against overlapping async runs from repeated renderAll() calls
-  isComputing = true;
-  try {
-    await runEliminationComputeInner(question);
-  } finally {
-    isComputing = false;
-  }
-}
-async function runEliminationComputeInner(question) {
-  const hiderLoc = loadHiderLocation();
-  if (!hiderLoc) {
-    addSystemMessage(`Cannot auto-resolve "${question.text}" — hider hasn't saved a location yet.`);
-    state.pendingComputation = null;
-    saveState(state);
-    return;
-  }
-  const seekerLoc = state.seekerLocation;
-  const parsed = parseQuestion(question);
-  let baseZone = state.remainingZone || state.boundary;
-  if (!baseZone) {
-    addSystemMessage("Upload a game boundary before asking geometry-based questions.");
-    state.pendingComputation = null;
-    saveState(state);
-    return;
-  }
-  // Defensive re-validation right before use (not just at load/upload time) —
-  // this is what actually fixes "Input geometry is not a valid Polygon or
-  // MultiPolygon" showing up on every question type, since every branch
-  // below funnels into turf.intersect/turf.difference against baseZone.
-  try {
-    baseZone = asValidPoly(baseZone, "play boundary / remaining zone");
-  } catch (e) {
-    addSystemMessage(`Couldn't auto-resolve "${question.text}": ${e.message} Try re-uploading your boundary file.`);
-    state.pendingComputation = null;
-    saveState(state);
-    return;
-  }
+// Answers are entered by the hiders. The seeker board applies map geometry
+// only after the shared pendingQuestion has an answer.
+let isApplyingAnswer = false;
+let optionsLoadingId = null;
 
+async function applyAnsweredQuestion(pending) {
+  if (TEAM !== "seeker" || isApplyingAnswer || !pending || pending.status !== "answered") return;
+  isApplyingAnswer = true;
   try {
+    const question = state.questions.find(q => q.id === pending.questionId) ||
+      { id: pending.questionId, text: pending.text, category: pending.category };
+    const parsed = parseQuestion(question);
+    const answer = pending.answer;
+    const baseZone = asValidPoly(state.remainingZone || state.boundary, "play boundary / remaining zone");
+    const seekerLoc = state.seekerLocation;
+    let result = null;
+
     if (parsed.type === "radar") {
-      if (!seekerLoc) throw new Error("Seeker must share GPS first.");
-      const dist = haversineMiles(hiderLoc.lat, hiderLoc.lng, seekerLoc.lat, seekerLoc.lng);
-      const within = dist <= parsed.distanceMi;
+      if (!seekerLoc) throw new Error("Share seeker GPS before using Radar.");
       const circle = asValidPoly(turf.circle([seekerLoc.lng, seekerLoc.lat], parsed.distanceMi, { units: "miles" }), "radar circle");
-      const result = within ? turf.intersect(baseZone, circle) : turf.difference(baseZone, circle);
-      finalizeComputation(question, result, `Radar (${parsed.distanceMi}mi): ${within ? "YES, within range" : "NO, outside range"}.`);
+      result = answer === "Yes" ? turf.intersect(baseZone, circle) : turf.difference(baseZone, circle);
 
-    } else if (parsed.type === "matching-poi" || parsed.type === "tentacles") {
-      if (!seekerLoc) throw new Error("Seeker must share GPS first.");
-      let pois = await fetchPOIs(parsed.subject);
-      if (!pois || !pois.features.length) throw new Error(`No "${parsed.subject}" POIs found in play area.`);
-      let candidatePts = pois.features.map(f => f.geometry.coordinates);
-      let clipPoly = baseZone;
-      if (parsed.type === "tentacles") {
-        const circle = asValidPoly(turf.circle([seekerLoc.lng, seekerLoc.lat], parsed.radiusMi, { units: "miles" }), "tentacles radius circle");
-        candidatePts = candidatePts.filter(p => turf.booleanPointInPolygon(turf.point(p), circle));
-        if (!candidatePts.length) throw new Error("No qualifying POIs within that radius of the seeker.");
-        clipPoly = turf.intersect(baseZone, circle) || baseZone;
-      }
-      clipPoly = asValidPoly(clipPoly, "matching/tentacles clip region");
-      const cells = voronoiCells(candidatePts, clipPoly);
-      const hiderIdx = nearestIndex(candidatePts, [hiderLoc.lng, hiderLoc.lat]);
-      const chosenCell = cells.find(c => c.index === hiderIdx);
-      let result, msg;
-      if (parsed.type === "tentacles") {
-        result = chosenCell ? chosenCell.feature : clipPoly;
-        msg = `Tentacles (${parsed.subject}s): Hider is closest to the one nearest their hidden spot — zone narrowed.`;
-      } else {
-        const seekerIdx = nearestIndex(candidatePts, [seekerLoc.lng, seekerLoc.lat]);
-        const same = seekerIdx === hiderIdx;
-        result = same && chosenCell ? chosenCell.feature
-          : (chosenCell ? turf.difference(baseZone, asValidPoly(chosenCell.feature, "nearest-POI voronoi cell")) : baseZone);
-        msg = `Matching (nearest ${parsed.subject}): ${same ? "YES, same" : "NO, different"}.`;
-      }
-      finalizeComputation(question, result, msg);
+    } else if (parsed.type === "matching-poi") {
+      if (!seekerLoc) throw new Error("Share seeker GPS before using Matching questions.");
+      const pois = await fetchPOIs(parsed.subject);
+      if (!pois?.features?.length) throw new Error(`No "${parsed.subject}" locations were found in the play area.`);
+      const pts = pois.features.map(f => f.geometry.coordinates);
+      const seekerIdx = nearestIndex(pts, [seekerLoc.lng, seekerLoc.lat]);
+      const cells = voronoiCells(pts, baseZone);
+      const seekerCell = cells.find(c => c.index === seekerIdx)?.feature;
+      result = answer === "Yes" && seekerCell
+        ? turf.intersect(baseZone, asValidPoly(seekerCell, "nearest-location cell"))
+        : (seekerCell ? turf.difference(baseZone, asValidPoly(seekerCell, "nearest-location cell")) : baseZone);
 
     } else if (parsed.type === "matching-admin") {
+      if (!seekerLoc) throw new Error("Share seeker GPS before using Matching questions.");
       const geo = await fetchAdminDivision(parsed.subject);
       if (!geo) throw new Error(`No admin-division data for "${parsed.subject}".`);
-      const nameFn = ADMIN_DIVISION_NAME_FIELD[parsed.subject];
-      const hiderFeatureRaw = geo.features.find(f => turf.booleanPointInPolygon(turf.point([hiderLoc.lng, hiderLoc.lat]), f));
-      if (!hiderFeatureRaw) throw new Error("Hider's saved location falls outside both the DC dataset and the Rosslyn/Pentagon City/Crystal City fallback regions.");
-      const hiderFeature = asValidPoly(hiderFeatureRaw, `${parsed.subject} polygon (hider's)`);
-      let result, msg;
-      if (seekerLoc) {
-        const seekerFeature = geo.features.find(f => turf.booleanPointInPolygon(turf.point([seekerLoc.lng, seekerLoc.lat]), f));
-        const same = seekerFeature && nameFn(seekerFeature) === nameFn(hiderFeatureRaw);
-        result = same ? turf.intersect(baseZone, hiderFeature) : turf.difference(baseZone, hiderFeature);
-        msg = `Matching (${parsed.subject}): ${same ? "YES, same" : "NO, different"} (hider's is "${nameFn(hiderFeatureRaw)}").`;
-      } else {
-        result = turf.intersect(baseZone, hiderFeature);
-        msg = `Matching (${parsed.subject}): hider's division is "${nameFn(hiderFeatureRaw)}" (seeker location unknown — can't compare, showing hider's division only).`;
-      }
-      finalizeComputation(question, result || baseZone, msg);
+      const seekerFeature = geo.features.find(f =>
+        turf.booleanPointInPolygon(turf.point([seekerLoc.lng, seekerLoc.lat]), f));
+      if (!seekerFeature) throw new Error("The seeker's location is outside the available admin-division data.");
+      const division = asValidPoly(seekerFeature, "seeker's admin-division polygon");
+      result = answer === "Yes" ? turf.intersect(baseZone, division) : turf.difference(baseZone, division);
 
     } else if (parsed.type === "matching-transitline" || parsed.type === "matching-namelen") {
-      if (!seekerLoc) throw new Error("Seeker must share GPS first.");
+      if (!seekerLoc) throw new Error("Share seeker GPS before using Matching questions.");
       if (!metroLoaded) await loadMetroOverlay();
       const stations = metroStationFeatures();
-      if (!stations.length) throw new Error("Metro station data not loaded yet — toggle DC Metro on first.");
-      const groupKey = (f) => parsed.type === "matching-transitline"
+      if (!stations.length) throw new Error("Metro station data could not be loaded.");
+      const groupKey = f => parsed.type === "matching-transitline"
         ? (f.properties.LINE || f.properties.NAME || "").toLowerCase()
         : String((f.properties.NAME || "").length);
-      const hiderNearest = stations.reduce((best, f) => {
-        const d = haversineMiles(hiderLoc.lat, hiderLoc.lng, f.geometry.coordinates[1], f.geometry.coordinates[0]);
-        return (!best || d < best.d) ? { f, d } : best;
-      }, null);
       const seekerNearest = stations.reduce((best, f) => {
         const d = haversineMiles(seekerLoc.lat, seekerLoc.lng, f.geometry.coordinates[1], f.geometry.coordinates[0]);
-        return (!best || d < best.d) ? { f, d } : best;
+        return !best || d < best.d ? { f, d } : best;
       }, null);
-      const same = groupKey(hiderNearest.f) === groupKey(seekerNearest.f);
-      const groupFeatures = stations.filter(f => groupKey(f) === groupKey(hiderNearest.f));
-      const cells = voronoiCells(stations.map(f => f.geometry.coordinates), baseZone);
-      const groupCells = cells.filter(c => groupFeatures.includes(stations[c.index]));
-      let groupUnion = groupCells[0]?.feature;
-      for (let i = 1; i < groupCells.length; i++) {
-        try { groupUnion = turf.union(asValidPoly(groupUnion, "station-group voronoi union"), asValidPoly(groupCells[i].feature, "station voronoi cell")); } catch (e) {}
+      const targetKey = groupKey(seekerNearest.f);
+      const coords = stations.map(f => f.geometry.coordinates);
+      const cells = voronoiCells(coords, baseZone).filter(c => groupKey(stations[c.index]) === targetKey);
+      let union = cells[0]?.feature || null;
+      for (let i = 1; i < cells.length; i++) {
+        try { union = turf.union(asValidPoly(union, "matching station union"), asValidPoly(cells[i].feature, "station cell")); } catch (_) {}
       }
-      const result = same ? (groupUnion ? turf.intersect(baseZone, asValidPoly(groupUnion, "station-group union")) : baseZone)
-        : (groupUnion ? turf.difference(baseZone, asValidPoly(groupUnion, "station-group union")) : baseZone);
-      finalizeComputation(question, result, `Matching (${parsed.subject}): ${same ? "YES, same" : "NO, different"}.`);
+      const target = union ? turf.intersect(baseZone, asValidPoly(union, "matching group area")) : baseZone;
+      result = answer === "Yes" ? target : turf.difference(baseZone, target);
 
     } else if (parsed.type === "measuring-poi" || parsed.type === "measuring-line") {
-      if (!seekerLoc) throw new Error("Seeker must share GPS first.");
-      let refData, isLine = parsed.type === "measuring-line";
-      if (isLine) {
-        refData = parsed.subject === "state border" ? await fetchDcBoundaryLine() : await fetchRiverLine();
-      } else {
-        const pois = await fetchPOIs(parsed.subject);
-        refData = pois ? pois.features.map(f => f.geometry.coordinates) : null;
-      }
-      if (!refData) throw new Error(`Couldn't load reference data for "${parsed.subject}".`);
+      if (!seekerLoc) throw new Error("Share seeker GPS before using Measuring questions.");
+      const isLine = parsed.type === "measuring-line";
+      const refData = isLine
+        ? (parsed.subject === "state border" ? await fetchDcBoundaryLine() : await fetchRiverLine())
+        : (await fetchPOIs(parsed.subject))?.features?.map(f => f.geometry.coordinates);
+      if (!refData?.length) throw new Error(`Couldn't load reference data for "${parsed.subject}".`);
       const seekerDist = isLine
         ? distanceFieldToLine([seekerLoc.lng, seekerLoc.lat], refData)
         : distanceFieldToPoints([seekerLoc.lng, seekerLoc.lat], refData);
-      const hiderDist = isLine
-        ? distanceFieldToLine([hiderLoc.lng, hiderLoc.lat], refData)
-        : distanceFieldToPoints([hiderLoc.lng, hiderLoc.lat], refData);
-      const closer = hiderDist <= seekerDist;
-      const mask = computeMeasuringMask(baseZone, refData, seekerDist, closer, isLine);
-      finalizeComputation(question, mask || baseZone, `Measuring (${parsed.subject}): hider is ${closer ? "CLOSER" : "FURTHER"} than the seeker.`);
+      result = computeMeasuringMask(baseZone, refData, seekerDist, answer === "Closer", isLine) || baseZone;
 
-    } else {
-      addSystemMessage(`"${question.text}" needs a manual answer — no automatic geometry available for this one.`);
-      state.pendingComputation = null;
-      saveState(state);
+    } else if (parsed.type === "thermometer") {
+      const th = pending.thermometer || state.thermometer || {};
+      if (!th.startLoc || !th.endLoc) throw new Error("The seeker must finish the Thermometer travel distance before the map can update.");
+      result = bisectByTwoPoints(baseZone,
+        [th.startLoc.lng, th.startLoc.lat],
+        [th.endLoc.lng, th.endLoc.lat],
+        answer === "Warmer");
+
+    } else if (parsed.type === "tentacles") {
+      if (!seekerLoc) throw new Error("Share seeker GPS before using Tentacles.");
+      const optionIndex = Number(answer);
+      const option = pending.options?.[optionIndex];
+      if (!option) throw new Error("The selected Tentacles location is no longer available.");
+      const pois = await fetchPOIs(parsed.subject);
+      const eligible = (pois?.features || []).filter(f =>
+        haversineMiles(seekerLoc.lat, seekerLoc.lng, f.geometry.coordinates[1], f.geometry.coordinates[0]) <= parsed.radiusMi);
+      if (!eligible.length) throw new Error("No eligible Tentacles locations remain.");
+      const targetIdx = eligible.findIndex(f =>
+        Math.abs(f.geometry.coordinates[0] - option.coordinates[0]) < 1e-7 &&
+        Math.abs(f.geometry.coordinates[1] - option.coordinates[1]) < 1e-7);
+      if (targetIdx < 0) throw new Error("The selected Tentacles location could not be matched to map data.");
+      const circle = asValidPoly(turf.circle([seekerLoc.lng, seekerLoc.lat], parsed.radiusMi, { units: "miles" }), "tentacles radius");
+      const clip = turf.intersect(baseZone, circle) || baseZone;
+      const cells = voronoiCells(eligible.map(f => f.geometry.coordinates), asValidPoly(clip, "tentacles play area"));
+      const cell = cells.find(c => c.index === targetIdx)?.feature;
+      result = cell ? turf.intersect(baseZone, asValidPoly(cell, "tentacles answer cell")) : baseZone;
     }
-  } catch (e) {
-    console.warn("Elimination compute failed", e);
-    addSystemMessage(`Couldn't auto-resolve "${question.text}": ${e.message}`);
-    state.pendingComputation = null;
+
+    if (result) {
+      state.remainingZone = result;
+      try {
+        state.eliminatedGeojson = turf.difference(asValidPoly(state.boundary, "boundary"), asValidPoly(result, "remaining zone"));
+      } catch (_) { state.eliminatedGeojson = null; }
+    }
+    const q = state.questions.find(q => q.id === pending.questionId);
+    if (q) q.used = true;
+    state.pendingQuestion = null;
+    if (parsed.type === "thermometer") {
+      state.thermometer = { active: false, awaitingAnswer: false, distanceMi: null, startLoc: null, endLoc: null };
+    }
     saveState(state);
+    renderAll();
+  } catch (e) {
+    console.warn("Answer map update failed", e);
+    addSystemMessage(`Answer recorded, but the map could not update: ${e.message}`);
+    state.pendingQuestion = null;
+    const q = state.questions.find(q => q.id === pending.questionId);
+    if (q) q.used = true;
+    saveState(state);
+    renderAll();
+  } finally {
+    isApplyingAnswer = false;
   }
 }
 
-function finalizeComputation(question, newRemaining, chatMsg) {
-  if (newRemaining) {
-    state.remainingZone = newRemaining;
-    try { state.eliminatedGeojson = turf.difference(asValidPoly(state.boundary, "boundary"), asValidPoly(newRemaining, "computed remaining zone")); } catch (e) { state.eliminatedGeojson = null; }
+function renderActiveQuestion() {
+  const panel = document.getElementById("active-question-panel");
+  if (!panel) return;
+  const text = document.getElementById("active-question-text");
+  const controls = document.getElementById("active-question-controls");
+  const pending = state.pendingQuestion;
+  panel.style.display = pending && pending.status === "awaiting" ? "" : "none";
+  controls.innerHTML = "";
+  if (!pending || pending.status !== "awaiting") return;
+
+  text.textContent = pending.text;
+  const q = state.questions.find(q => q.id === pending.questionId) ||
+    { text: pending.text, category: pending.category };
+  const parsed = parseQuestion(q);
+  let values = [];
+  const category = (q.category || "").toLowerCase();
+  const thermometerQuestion = parsed.type === "thermometer" || category === "thermometer";
+  if (parsed.type === "matching-poi" || parsed.type.startsWith("matching-") ||
+      category === "matching" || parsed.type === "radar") {
+    values = ["Yes", "No"];
+  } else if (parsed.type.startsWith("measuring-") || category === "measuring") {
+    values = ["Closer", "Further"];
+  } else if (thermometerQuestion) {
+    values = ["Warmer", "Colder"];
+  } else if (parsed.type === "tentacles") {
+    if (!pending.optionsReady) {
+      const wait = document.createElement("span");
+      wait.className = "q-status-badge";
+      wait.textContent = "Loading nearby locations…";
+      controls.appendChild(wait);
+      prepareTentaclesOptions(pending, parsed);
+      return;
+    }
+    if (pending.optionsError || !pending.options?.length) {
+      const msg = document.createElement("span");
+      msg.className = "q-status-badge";
+      msg.textContent = pending.optionsError || "No eligible nearby locations were found.";
+      controls.appendChild(msg);
+      return;
+    }
+    const select = document.createElement("select");
+    select.id = "hider-answer-select";
+    select.innerHTML = `<option value="">Choose the nearest eligible location…</option>` +
+      pending.options.map((o, i) => `<option value="${i}">${escapeHtml(o.label)}</option>`).join("");
+    controls.appendChild(select);
+    values = null;
+  } else if (parsed.type !== "photo") {
+    const input = document.createElement("input");
+    input.type = "text";
+    input.id = "hider-free-answer";
+    input.placeholder = "Type your truthful answer";
+    controls.appendChild(input);
+    values = null;
+  } else {
+    return;
   }
-  state.pendingComputation = null;
-  const q = state.questions.find(qq => qq.id === question.id);
-  if (q) q.used = true;
-  addChatMessage("system", `[Answer] ${chatMsg}`);
+
+  if (thermometerQuestion && !state.thermometer?.awaitingAnswer) {
+    const wait = document.createElement("span");
+    wait.className = "q-status-badge";
+    wait.textContent = "Waiting for seeker to finish the travel distance";
+    controls.appendChild(wait);
+    values = [];
+  }
+  (values || []).forEach(value => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = value;
+    button.className = "primary";
+    button.addEventListener("click", () => submitHiderAnswer(value));
+    controls.appendChild(button);
+  });
+  const submit = document.createElement("button");
+  submit.type = "button";
+  submit.className = "primary";
+  submit.textContent = "Submit answer";
+  submit.addEventListener("click", () => {
+    const select = document.getElementById("hider-answer-select");
+    const input = document.getElementById("hider-free-answer");
+    const value = select ? select.value : input?.value.trim();
+    if (value === "" || value == null) return;
+    submitHiderAnswer(value);
+  });
+  if (!values || parsed.type === "tentacles") controls.appendChild(submit);
+}
+
+async function prepareTentaclesOptions(pending, parsed) {
+  if (optionsLoadingId === pending.id) return;
+  optionsLoadingId = pending.id;
+  try {
+    const loc = state.seekerLocation;
+    if (!loc) throw new Error("Seeker location is not shared.");
+    const pois = await fetchPOIs(parsed.subject);
+    const nearby = (pois?.features || []).filter(f =>
+      haversineMiles(loc.lat, loc.lng, f.geometry.coordinates[1], f.geometry.coordinates[0]) <= parsed.radiusMi);
+    const options = nearby.map(f => {
+      const [lng, lat] = f.geometry.coordinates;
+      const name = f.properties?.name || parsed.subject;
+      return { label: `${name} (${lat.toFixed(5)}, ${lng.toFixed(5)})`, coordinates: [lng, lat] };
+    });
+    const current = state.pendingQuestion;
+    if (!current || current.id !== pending.id || current.status !== "awaiting") return;
+    current.options = options;
+    current.optionsReady = true;
+    if (!options.length) current.optionsError = "No eligible nearby locations were found.";
+    saveState(state);
+    renderActiveQuestion();
+  } catch (e) {
+    const current = state.pendingQuestion;
+    if (current?.id === pending.id) {
+      current.optionsReady = true;
+      current.optionsError = `Choices could not be loaded: ${e.message}`;
+      saveState(state);
+      renderActiveQuestion();
+    }
+  } finally {
+    optionsLoadingId = null;
+  }
+}
+
+function submitHiderAnswer(answer) {
+  const pending = state.pendingQuestion;
+  if (TEAM !== "hider" || !pending || pending.status !== "awaiting") return;
+  if (state.timer?.endsAt && Date.now() >= state.timer.endsAt) {
+    expireQuestion();
+    return;
+  }
+  const qCategory = (pending.category || "").toLowerCase();
+  const isThermometer = parseQuestion({ text: pending.text, category: pending.category }).type === "thermometer" ||
+    qCategory === "thermometer";
+  if (isThermometer && !state.thermometer?.awaitingAnswer) return;
+  pending.status = "answered";
+  pending.answer = String(answer);
+  const parsed = parseQuestion({ text: pending.text, category: pending.category });
+  pending.answerLabel = parsed.type === "tentacles"
+    ? (pending.options?.[Number(answer)]?.label || String(answer))
+    : String(answer);
+  pending.answeredAt = Date.now();
+  pending.thermometer = state.thermometer ? JSON.parse(JSON.stringify(state.thermometer)) : null;
+  state.timer = { running: false, endsAt: null, durationSec: 600, label: "Response Window" };
+  addChatMessage("hider", `[Answer] ${pending.text} — ${pending.answerLabel || pending.answer}`);
   saveState(state);
   renderAll();
+}
+
+function expireQuestion() {
+  if (!state.pendingQuestion || state.pendingQuestion.status !== "awaiting") return;
+  const old = state.pendingQuestion;
+  state.pendingQuestion = null;
+  state.timer = { running: false, endsAt: null, durationSec: 600, label: "Response Window" };
+  if (TEAM === "seeker") addSystemMessage(`Response window expired without an answer: "${old.text}". You can ask it again.`);
+  else {
+    saveState(state);
+    renderAll();
+  }
 }
 
 function metroStationFeatures() {
@@ -916,42 +1030,9 @@ function checkThermometerProgress() {
   if (d >= th.distanceMi) {
     state.thermometer = { ...th, active: false, awaitingAnswer: true, endLoc: { ...state.seekerLocation } };
     saveState(state);
-    addSystemMessage(`Seeker has traveled ${th.distanceMi} mi — awaiting hider's automatic answer.`);
+    addSystemMessage(`Seeker has traveled ${th.distanceMi} mi — waiting for the hider's answer.`);
     renderThermometer();
   }
-}
-
-// Called on the HIDER board whenever shared state changes — resolves the
-// thermometer using the hider's private location, with zero manual input.
-function maybeResolveThermometer() {
-  if (TEAM !== "hider") return;
-  const th = state.thermometer;
-  if (!th || !th.awaitingAnswer || !th.endLoc) return;
-  const hiderLoc = loadHiderLocation();
-  if (!hiderLoc) return;
-  const baseZone = state.remainingZone || state.boundary;
-  if (!baseZone) return;
-
-  const distStart = haversineMiles(hiderLoc.lat, hiderLoc.lng, th.startLoc.lat, th.startLoc.lng);
-  const distEnd = haversineMiles(hiderLoc.lat, hiderLoc.lng, th.endLoc.lat, th.endLoc.lng);
-  const warmer = distEnd < distStart;
-  try {
-    const result = bisectByTwoPoints(
-      baseZone,
-      [th.startLoc.lng, th.startLoc.lat],
-      [th.endLoc.lng, th.endLoc.lat],
-      warmer // keep the half closer to the END point if warmer
-    );
-    state.remainingZone = result;
-    state.eliminatedGeojson = turf.difference(asValidPoly(state.boundary, "boundary"), result);
-  } catch (e) {
-    console.warn("Thermometer bisect failed", e);
-    addSystemMessage(`Thermometer answer computed (${warmer ? "WARMER" : "COLDER"}), but the map shading couldn't update: ${e.message}`);
-  }
-  state.thermometer = { active: false, awaitingAnswer: false, distanceMi: null, startLoc: null, endLoc: null };
-  addChatMessage("system", `[Answer] Thermometer: Hider says ${warmer ? "WARMER" : "COLDER"}.`);
-  saveState(state);
-  renderAll();
 }
 
 /* ------------------------------ METRO OVERLAY ----------------------------- */
@@ -1090,18 +1171,10 @@ function renderAll() {
   renderThermometer();
   if (state.boundary) drawBoundary(state.boundary);
 
-  // Elimination-engine side effects (safe to call on every render; each
-  // function below no-ops unless there's actually something to do).
-  if (TEAM === "hider") {
-    if (state.pendingComputation) {
-      const q = state.questions.find(qq => qq.id === state.pendingComputation);
-      if (q) runEliminationCompute(q);
-      else { state.pendingComputation = null; }
-    }
-    maybeResolveThermometer();
-  }
+  renderActiveQuestion();
   if (TEAM === "seeker") {
     checkThermometerProgress();
+    if (state.pendingQuestion?.status === "answered") applyAnsweredQuestion(state.pendingQuestion);
   }
 }
 
@@ -1313,7 +1386,7 @@ function renderQuestions() {
       // read-only (so hiders can see what's in play) with no action buttons.
       const actions = TEAM === "seeker"
         ? `<div class="q-actions">
-            <button data-action="ask" data-id="${q.id}" title="Send to chat">Ask</button>
+            <button data-action="ask" data-id="${q.id}" title="Ask and start the 10-minute response window" ${state.pendingQuestion ? "disabled" : ""}>Ask</button>
             <button data-action="toggle" data-id="${q.id}" title="Mark used/unused">${q.used ? "Undo" : "Used"}</button>
             <button data-action="delete" data-id="${q.id}" title="Delete">Delete</button>
           </div>`
@@ -1338,23 +1411,37 @@ function renderQuestions() {
       if (action === "toggle") {
         q.used = !q.used;
       } else if (action === "delete") {
+        if (state.pendingQuestion?.questionId === id) return;
         state.questions = state.questions.filter(q2 => q2.id !== id);
       } else if (action === "ask") {
-        addChatMessage(TEAM, `[Question] ${q.text}`);
-        const parsed = parseQuestion(q);
-        if (parsed.type === "photo") {
-          q.used = true; // Photos: just cross off the checklist item, no map effect.
-        } else if (parsed.type === "thermometer") {
-          // Thermometer has its own Begin-button flow on the seeker board; asking it
-          // from the bank is just a prompt to use that control.
-          addSystemMessage(`Use the "Begin Thermometer" control on the seeker board to run this one.`);
-        } else if (parsed.type === "manual") {
-          addSystemMessage(`"${q.text}" needs a manual answer — no automatic geometry for this one.`);
-          q.used = true;
-        } else {
-          state.pendingComputation = q.id; // hider board will pick this up and compute
+        if (state.pendingQuestion) {
+          addSystemMessage("A question is already awaiting the hiders' answer.");
+          return;
         }
+        const parsed = parseQuestion(q);
+        if (parsed.type === "photo" || (q.category || "").toLowerCase() === "photos") {
+          addSystemMessage("Photo questions are handled outside the board.");
+          return;
+        }
+        const now = Date.now();
+        let thermo = null;
+        if (parsed.type === "thermometer") {
+          const th = state.thermometer || {};
+          thermo = { startLoc: th.startLoc || null, endLoc: th.endLoc || null };
+        }
+        state.pendingQuestion = {
+          id: crypto.randomUUID(), questionId: q.id, text: q.text,
+          category: q.category, type: parsed.type, status: "awaiting",
+          askedAt: now, options: parsed.type === "tentacles" ? [] : undefined,
+          thermometer: thermo
+        };
+        state.timer = { running: true, endsAt: now + 600 * 1000, durationSec: 600, label: "Response Window" };
+        addChatMessage("seeker", `[Question] ${q.text}`);
+        saveState(state);
+        renderAll();
+        return;
       }
+
       saveState(state);
       renderAll();
     });
@@ -1438,18 +1525,21 @@ function addSystemMessage(text) {
 function renderTimer() {
   const el = document.getElementById("timer-display");
   const labelEl = document.getElementById("timer-label");
-  labelEl.textContent = state.timer.label;
-
-  if (!state.timer.running || !state.timer.endsAt) {
-    el.textContent = formatSeconds(state.timer.durationSec);
+  if (!el || !labelEl) return;
+  labelEl.textContent = state.timer?.label || "Response Window";
+  if (!state.timer?.running || !state.timer.endsAt) {
+    el.textContent = formatSeconds(state.timer?.durationSec || 600);
     return;
   }
-  const remaining = Math.max(0, Math.round((state.timer.endsAt - Date.now()) / 1000));
+  const remaining = Math.max(0, Math.ceil((state.timer.endsAt - Date.now()) / 1000));
   el.textContent = formatSeconds(remaining);
-  if (remaining === 0 && state.timer.running) {
-    state.timer.running = false;
-    saveState(state);
-    addSystemMessage(`${state.timer.label} has ended.`);
+  if (remaining === 0 && state.timer.running && TEAM === "seeker") {
+    if (state.pendingQuestion?.status === "awaiting") expireQuestion();
+    else {
+      state.timer = { running: false, endsAt: null, durationSec: 600, label: "Response Window" };
+      saveState(state);
+      renderTimer();
+    }
   }
 }
 
@@ -1516,30 +1606,7 @@ function wireUpControls() {
     input.value = "";
   });
 
-  // Timer controls
-  document.getElementById("timer-start-btn").addEventListener("click", () => {
-    const mins = parseFloat(document.getElementById("timer-minutes").value) || 10;
-    state.timer.durationSec = Math.round(mins * 60);
-    state.timer.endsAt = Date.now() + state.timer.durationSec * 1000;
-    state.timer.running = true;
-    state.timer.label = document.getElementById("timer-label-input").value || "Response Window";
-    saveState(state);
-    addSystemMessage(`${state.timer.label} started: ${mins} min.`);
-    renderTimer();
-  });
-
-  document.getElementById("timer-stop-btn").addEventListener("click", () => {
-    state.timer.running = false;
-    saveState(state);
-    renderTimer();
-  });
-
-  document.getElementById("timer-reset-btn").addEventListener("click", () => {
-    state.timer.running = false;
-    state.timer.endsAt = null;
-    saveState(state);
-    renderTimer();
-  });
+  // The question flow owns the response timer.
 
   // Hider: use browser GPS to save location
   const gpsBtn = document.getElementById("hider-location-gps-btn");
